@@ -6,7 +6,7 @@
       "label": "pokój: kod i link dla gościa",
       "viewport": "desktop",
       "goto": "./",
-      "eval": "(async () => { q('.start__create').click(); await waitUntil(() => q('.host__status [role=status]').dataset.state === 'waiting', 'pokoju hosta'); const code = q('.room__code').textContent; const link = q('.room__link').value; const want = location.origin + location.pathname + '?room=' + code; if (link !== want) throw new Error('link ' + link + ' zamiast ' + want); if (q('.room__copy').disabled) throw new Error('Kopiuj wyłączone'); if (q('.room__local-note').hidden) throw new Error('brak ostrzeżenia o adresie 127.0.0.1'); return link; })()",
+      "eval": "(async () => { q('.start__create').click(); await waitUntil(() => q('.host__status [role=status]').dataset.state === 'waiting', 'pokoju hosta'); const code = q('.room__code').textContent; const link = q('.room__link').value; const want = location.origin + location.pathname + '?room=' + code; if (link !== want) throw new Error('link ' + link + ' zamiast ' + want); if (q('.room__copy').disabled) throw new Error('Kopiuj wyłączone'); /* Ostrzeżenie tylko wtedy, gdy strona działa pod adresem samego komputera (serwer testu); na wdrożeniu (--url) go nie ma. */ const local = location.hostname === 'localhost' || location.hostname === '[::1]' || /^127\\./.test(location.hostname); if (q('.room__local-note').hidden === local) throw new Error(local ? 'brak ostrzeżenia o adresie lokalnym' : 'ostrzeżenie o adresie lokalnym na adresie publicznym'); return link + (local ? ' (z ostrzeżeniem o adresie lokalnym)' : ''); })()",
       "checkOverflow": true,
       "separate": [".host__panel", ".host__actions"],
       "shot": "sharing-room"

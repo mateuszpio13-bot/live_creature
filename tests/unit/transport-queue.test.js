@@ -45,6 +45,16 @@ test('pierwsza zmiana po przerwie wychodzi od razu, kolejne punkty — jedną pa
   assert.deepEqual(sent[1], { type: 'stroke-points', strokeId: id, from: 1, points: [20, 20, 30, 30, 40, 40] });
 });
 
+test('cofnięty zegar systemowy nie wstrzymuje punktów dłużej niż czas paczki', (t) => {
+  const { drawing, sent, tick } = setup(t);
+  tick(60_000);
+  const id = drawing.beginStroke(10, 10);
+  t.mock.timers.setTime(Date.now() - 60_000); // synchronizacja czasu w telefonie cofa zegar o minutę
+  drawing.addPoint(id, 20, 20);
+  tick(BATCH);
+  assert.deepEqual(types(sent), ['stroke-start', 'stroke-points']);
+});
+
 test('koniec kreski wysyła zaległe punkty od razu', (t) => {
   const { drawing, sent, tick } = setup(t);
   tick(1000);

@@ -54,3 +54,12 @@ test('info pojawia się tylko w trybie debug', () => {
   loud.log.info('app', 'start');
   assert.deepEqual(loud.calls, [['info', '[app] start']]);
 });
+
+test('setDebug włącza i wyłącza wpisy info w działającym loggerze', () => {
+  const { calls, log } = setup();
+  log.setDebug(true);
+  log.info('network', 'cisza pulsu');
+  log.setDebug(false);
+  log.info('network', 'utrata serwera');
+  assert.deepEqual(calls, [['info', '[network] cisza pulsu']]);
+});

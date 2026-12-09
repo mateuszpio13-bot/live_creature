@@ -1,4 +1,4 @@
-/* Układ aplikacji: kontener, ekran startowy i (na końcu) tymczasowa atrapa stanów.
+/* Układ aplikacji: kontener i ekran startowy.
    Widoki hosta i gościa mają własne pliki (host.css, guest.css). */
 
 /* Kontener aplikacji: wysokość widocznej części ekranu; dvh uwzględnia chowany pasek adresu na telefonie */

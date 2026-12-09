@@ -3,6 +3,7 @@
 // startuje dopiero po wywołaniu startApp() z index.html. Jako punkt wejścia dotyka przeglądarki
 // wprost: adresu strony, historii, pamięci karty (sessionStorage) i globalnych błędów (§4.1).
 
+import { APP_CONFIG } from './config/app-config.js';
 import { logger } from './utils/logger.js';
 import {
   createGuestId,
@@ -30,6 +31,15 @@ const HOST_HISTORY_STATE = 'host';
 // jego połączenie, zamiast odmawiać (D-01); nowa karta to nowy gość.
 const GUEST_ID_KEY = 'live-creature.guestId';
 
+// Kanał między kartami tej przeglądarki (BroadcastChannel), na którym żywa karta gościa broni swojego
+// identyfikatora przed kopią — zob. claimGuestId.
+const GUEST_ID_CHANNEL = 'live-creature.guestId';
+
+// Tryb diagnostyczny (§4.3): `debug` w adresie (np. `?room=K7QM&debug`) włącza w konsoli wpisy `info` —
+// przyczyny błędów sieci, ciszę pulsu, utratę serwera. Flaga zostaje w pamięci karty, więc przeżywa przejścia
+// między ekranami i odświeżenie; nowa karta zaczyna bez niej.
+const DEBUG_KEY = 'live-creature.debug';
+
 // Kod pokoju hosta w pamięci karty: odświeżona strona hosta odzyskuje ten sam pokój, a gość — który zna tylko
 // ten kod — wraca do niego sam. „Wstecz” (wyjście z widoku hosta) zamyka pokój i zapomina kod.
 const HOST_ROOM_KEY = 'live-creature.hostRoom';
@@ -40,6 +50,7 @@ const HOST_ROOM_KEY = 'live-creature.hostRoom';
  */
 export function startApp(root) {
   watchGlobalErrors();
+  enableDebugIfAsked();
   root.replaceChildren();
 
   let current = null;
@@ -179,15 +190,18 @@ function openHostScreen(root) {
  * @param {{ onChangeCode: () => void }} actions
  */
 function openGuestScreen(root, roomCode, { onChangeCode }) {
+  const storage = tabStorage();
   const drawing = createDrawing();
   // Rysunek tej karty sprzed odświeżenia (D-05) — zanim powstanie widok i połączenie, które wyśle go hostowi.
-  const kept = keepDrawing(drawing, { roomCode, storage: tabStorage() });
+  const kept = keepDrawing(drawing, { roomCode, storage });
   const view = createGuestView(root, { roomCode, drawing });
-  const connection = createGuestConnection({ guestId: rememberedGuestId(), drawing });
+  /** @type {ReturnType<typeof createGuestConnection> | null} powstaje, gdy identyfikator jest sprawdzony */
+  let connection = null;
+  let unsubscribe = () => {};
 
   const handlers = {
-    retry: () => connection.retry(),
-    reconnect: () => connection.retry(),
+    retry: () => connection?.retry(),
+    reconnect: () => connection?.retry(),
     'change-code': () => onChangeCode(),
     reload: () => window.location.reload(),
   };
@@ -201,15 +215,20 @@ function openGuestScreen(root, roomCode, { onChangeCode }) {
     }
   };
 
-  const unsubscribe = connection.subscribe((event) => {
-    if (event.type === 'state') showState(event);
+  // Połączenie powstaje po sprawdzeniu identyfikatora z innymi kartami — zwykle kilka milisekund,
+  // a do tego czasu wskaźnik mówi „Przygotowuję połączenie”.
+  const releaseGuestId = claimGuestId(storage, (guestId) => {
+    connection = createGuestConnection({ guestId, drawing });
+    unsubscribe = connection.subscribe((event) => {
+      if (event.type === 'state') showState(event);
+    });
+    connection.join(roomCode);
   });
-  connection.join(roomCode);
 
   // Powrót sieci albo powrót na kartę (telefon odblokowany, gość wrócił z innej aplikacji): próba od razu,
   // bez czekania na kolejny odstęp — w tle przeglądarka i tak spowalnia zegary. Ukrycie karty i odświeżenie
   // zapisują rysunek od razu: ukrytą kartę Android może wyrzucić z pamięci bez kolejnego zdarzenia.
-  const nudge = () => connection.nudge();
+  const nudge = () => connection?.nudge();
   const saveNow = () => kept.save();
   const onVisibility = () => (document.visibilityState === 'visible' ? nudge() : saveNow());
   window.addEventListener('online', nudge);
@@ -221,8 +240,9 @@ function openGuestScreen(root, roomCode, { onChangeCode }) {
       window.removeEventListener('online', nudge);
       window.removeEventListener('pagehide', saveNow);
       document.removeEventListener('visibilitychange', onVisibility);
+      releaseGuestId();
       unsubscribe();
-      connection.close();
+      connection?.close();
       kept.destroy();
       view.destroy();
     },
@@ -267,16 +287,65 @@ function removeTabItem(storage, key) {
 
 // Bez dostępu do sessionStorage (np. zablokowanego przez przeglądarkę) gość dostaje nowy identyfikator
 // przy każdym wejściu: wszystko działa, tylko odświeżenie wygląda dla hosta jak nowy gość.
-function rememberedGuestId() {
-  try {
-    const saved = window.sessionStorage.getItem(GUEST_ID_KEY);
-    if (isValidGuestId(saved)) return saved;
-    const id = createGuestId();
-    window.sessionStorage.setItem(GUEST_ID_KEY, id);
-    return id;
-  } catch {
-    return createGuestId();
+function rememberedGuestId(storage) {
+  const saved = readTabItem(storage, GUEST_ID_KEY);
+  return isValidGuestId(saved) ? saved : newGuestId(storage);
+}
+
+function newGuestId(storage) {
+  const id = createGuestId();
+  writeTabItem(storage, GUEST_ID_KEY, id);
+  return id;
+}
+
+/**
+ * Identyfikator gościa tej karty, sprawdzony z innymi kartami tej przeglądarki. „Duplikuj kartę” kopiuje
+ * pamięć karty, więc kopia zaczęłaby z tym samym `guestId`, a host oddawałby pokój na zmianę jednej i drugiej
+ * karcie (każda po zerwaniu sama łączy się ponownie) — bez końca. Dlatego karta najpierw pyta, czy ktoś go
+ * używa: żywa karta odpowiada, a pytająca bierze nowy identyfikator i dostaje „Pokój jest zajęty” (§1.2).
+ * Po odświeżeniu albo wyrzuceniu karty z pamięci stara strona już nie żyje i nie odpowie — identyfikator
+ * zostaje (D-01). Karta odpowiada na pytania o swój identyfikator od początku sprawdzania aż do zwolnienia,
+ * więc dwie kopie startujące naraz obie biorą nowe.
+ * @param {Storage | null} storage pamięć karty
+ * @param {(guestId: string) => void} onReady wywołane raz, z identyfikatorem do połączenia
+ * @returns {() => void} zwolnienie: koniec odpowiadania i odwołanie `onReady`, jeśli jeszcze czeka
+ */
+function claimGuestId(storage, onReady) {
+  let guestId = rememberedGuestId(storage);
+  if (typeof BroadcastChannel !== 'function') {
+    onReady(guestId);
+    return () => {};
   }
+  const channel = new BroadcastChannel(GUEST_ID_CHANNEL);
+  let timer = null;
+  const ready = () => {
+    clearTimeout(timer);
+    timer = null;
+    onReady(guestId);
+  };
+  channel.onmessage = ({ data }) => {
+    if (data?.guestId !== guestId) return;
+    if (data.type === 'check') {
+      channel.postMessage({ type: 'taken', guestId });
+    } else if (data.type === 'taken' && timer !== null) {
+      guestId = newGuestId(storage);
+      ready();
+    }
+  };
+  channel.postMessage({ type: 'check', guestId });
+  timer = setTimeout(ready, APP_CONFIG.network.guestIdCheckMs);
+  return () => {
+    clearTimeout(timer);
+    timer = null;
+    channel.close();
+  };
+}
+
+function enableDebugIfAsked() {
+  const storage = tabStorage();
+  const asked = new URLSearchParams(window.location.search).has('debug');
+  if (asked) writeTabItem(storage, DEBUG_KEY, '1');
+  if (asked || readTabItem(storage, DEBUG_KEY) === '1') logger.setDebug(true);
 }
 
 // Nieobsłużone błędy z dowolnego modułu trafiają do loggera zamiast ginąć w konsoli bez kontekstu.

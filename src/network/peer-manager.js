@@ -22,7 +22,8 @@ const CONNECTION_OPTIONS = Object.freeze({ serialization: 'raw', reliable: true 
  * - `signaling` — brak łączności z serwerem sygnalizacji (albo jej utrata);
  * - `room-code-taken` — identyfikator pokoju jest już zajęty na serwerze;
  * - `room-not-found` — pod tym kodem nie ma pokoju;
- * - `p2p-failed` — urządzenia nie zestawiły połączenia (sieć je blokuje, a przekaźnik nie pomógł);
+ * - `p2p-failed` — urządzenia nie zestawiły połączenia (sieć nie przepuszcza połączenia bezpośredniego,
+ *   a przekaźnika nie ma — APP_CONFIG.network.iceServers);
  * - `internal` — błąd, którego użytkownik nie naprawi.
  */
 const PEER_ERROR_CODES = Object.freeze({

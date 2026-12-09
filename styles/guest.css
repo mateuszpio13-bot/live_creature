@@ -1,8 +1,9 @@
 /* Widok gościa: pasek statusu u góry, pod nim kartka o proporcjach rysunku, wpisana w resztę ekranu,
    oraz pióro i przyciski poprawiania (w pionie pod kartką, w poziomie w pasku u góry). */
 
-/* Odświeżenie przeciągnięciem w dół skasowałoby rysunek (sesja bez zapisu, D-05). Na kartce blokuje je
-   już touch-action z input.js; tu — także przy pociągnięciu za pasek. Chrome bierze to ustawienie
+/* Odświeżenie przeciągnięciem w dół przerwałoby kreskę i połączenie z pokojem (rysunek przetrwa w pamięci
+   karty, D-05, ale gość czekałby na ponowne połączenie). Na kartce blokuje je już touch-action z input.js;
+   tu — także przy pociągnięciu za pasek. Chrome bierze to ustawienie
    z elementu głównego, a starsze wersje z body — stąd oba.
    Powiększanie dwoma palcami (i stuknięciem dwukrotnym) jest wyłączone na całym widoku gościa — decyzja
    użytkownika po teście na telefonie (E3-09): gest na pasku albo przyciskach powiększał stronę i kartka

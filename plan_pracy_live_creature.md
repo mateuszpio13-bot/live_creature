@@ -16,7 +16,7 @@
 
 | Pole | Wartość |
 |---|---|
-| Aktywny etap | 3 |
+| Aktywny etap | 4 |
 | Czeka na użytkownika | — |
 
 ### 0.2 Zasady
@@ -91,8 +91,8 @@ Sytuacje brzegowe — zachowanie ustala wskazane zadanie i wpisuje je do tej tab
 | Sytuacja | Zachowanie | Ustala |
 |---|---|---|
 | Błędny lub nieistniejący kod | Zły format (w polu albo w linku `?room=`): ekran startowy z tym kodem w polu i podpowiedzią, a adres traci błędny `?room=`. Pokoju o tym kodzie nie ma: widok gościa z „Nie ma takiego pokoju”, „Spróbuj ponownie” i „Wpisz inny kod” (formularz z kodem; „Wstecz” wraca do pokoju). Kreski zostają przy każdej ponownej próbie. | E3-04 |
-| Pokój zajęty (drugi gość) | Host odmawia i zostaje z pierwszym gościem (D-01); drugi widzi „Pokój jest zajęty”, „Spróbuj ponownie” i „Wpisz inny kod”. Ta sama karta gościa (ten sam `guestId`) to nie drugi gość — zastępuje swoje stare połączenie. Po wyjściu gościa pokój przyjmuje następnego. | E3-04 |
-| Sieć blokuje połączenie P2P | Gdy negocjacja ICE zawiedzie albo kanał nie otworzy się w 20 s, gość widzi „Sieć blokuje połączenie” z podpowiedzią (inna sieć, dane komórkowe zamiast Wi-Fi) i „Spróbuj ponownie”; host dalej czeka na gościa. Przekaźnik TURN (§3.1) zmniejsza liczbę takich sieci; ile ich zostaje — E3-08. | E3-04 |
+| Pokój zajęty (drugi gość) | Host odmawia i zostaje z pierwszym gościem (D-01); drugi widzi „Pokój jest zajęty”, „Spróbuj ponownie” i „Wpisz inny kod”. Ta sama karta gościa (ten sam `guestId`) to nie drugi gość — zastępuje swoje stare połączenie. Zduplikowana karta jest drugim gościem: przy wejściu pyta inne karty przeglądarki, czy jej `guestId` jest w użyciu, i wtedy bierze nowy. Po wyjściu gościa pokój przyjmuje następnego. | E3-04 |
+| Sieć blokuje połączenie P2P | Gdy negocjacja ICE zawiedzie albo kanał nie otworzy się w 20 s, gość widzi „Sieć blokuje połączenie” z podpowiedzią (inna sieć, dane komórkowe zamiast Wi-Fi) i „Spróbuj ponownie”; host dalej czeka na gościa. Przekaźnika TURN nie ma (E3-08, D-07), więc taka sieć nie połączy się wcale (§7.2); według prób użytkownika telefon na danych komórkowych łączy się z komputerem w domowym Wi-Fi. | E3-04 |
 | Brak internetu lub serwera sygnalizacji | Host: „Pokój nie powstał” bez kodu, QR i linku, „Spróbuj ponownie” zakłada pokój z nowym kodem (po odświeżeniu strony — z dotychczasowym). Utrata serwera przy otwartym pokoju: host rejestruje pokój ponownie pod tym samym kodem — po 1, 2, 4, 8, a potem co 15 s bez limitu, po powrocie sieci lub na kartę od razu; bez gościa status „Łączę ponownie…”, a przyjęty gość rysuje dalej. Gość: „Brak połączenia z serwerem” i „Spróbuj ponownie”. Niewczytana biblioteka PeerJS: „Odśwież stronę”. | E3-04 |
 | Rozłączenie i ponowne połączenie | Zerwanie wykrywa zamknięcie kanału albo puls — 10 s ciszy (K-2). Gość łączy się sam: próby po 1, 2, 4, 8, a potem co 15 s, póki mieszczą się w 60 s od zerwania; po powrocie sieci lub na kartę — od razu. Status „Łączę ponownie…”, rysowanie trwa, a każde połączenie zaczyna się od migawki, więc host dostaje też kreski z przerwy. Bez skutku: „Połączenie zerwane” i „Połącz ponownie” (powrót sieci lub karty też zaczyna próby od nowa); bez pokoju na serwerze — „Pokoju już nie ma” (wiersz o zamknięciu pokoju). Host czeka z ostatnim rysunkiem na ekranie i przyjmuje tego samego gościa po `guestId`. Nie ponawia się pierwsze dołączenie (błąd widać od razu), zamknięty pokój ani odmowa. | E3-07 |
 | Odświeżenie strony gościa lub hosta | Widok zostaje: gość ma adres `?room=`, host wpis w historii („Wstecz” wraca z niego do startu). Gość: rysunek pokoju czeka w pamięci karty (D-05), więc po odświeżeniu — także po wyrzuceniu karty z pamięci przez Androida — kartka wraca, ten sam `guestId` pozwala hostowi rozpoznać gościa, a migawka przywraca u niego rysunek; „Cofnij” zaczyna od nowa, inny kod pokoju — od pustej kartki. Host: kod pokoju czeka w pamięci karty, więc odświeżona strona rejestruje ten sam pokój, gość wraca do niego sam (ponowne łączenie), a jego migawka przywraca rysunek u hosta. Gdy serwer trzyma jeszcze rejestrację poprzedniej strony, host ponawia kod w odstępach i w oknie ponownego łączenia (60 s), a potem — np. w zduplikowanej karcie — dostaje nowy kod. „Wstecz” zamyka pokój i zapomina kod. | E3-07 |
@@ -140,11 +140,11 @@ Statusy: **POTWIERDZONA** — wybór użytkownika. **ZAŁOŻENIE** — przyjęte
 | D-08 | Testy: telefon z Androidem jako gość, komputer z Windows jako host | POTWIERDZONA 2026-12-09 | — | iOS/Safari nie jest testowany: w wynikach NOT RUN, w instrukcji jako ograniczenie. |
 | D-09 | Praca wyłącznie w folderze `live_creature`; nic nie jest pobierane ani instalowane bez zgody | POTWIERDZONA 2026-12-09 | — | Zasada 1 w §0.2. Biblioteki zewnętrzne dochodzą dopiero po uzgodnieniu ich źródła. |
 | D-10 | Asystent: Claude Code w VS Code; jedno okno rozmowy na etap; ten plik jest jedynym źródłem prawdy, wczytywanym hookiem; plan przechowuje stan i krótkie podsumowania etapów, bez dzienników | POTWIERDZONA 2026-12-09 | — | Mechanizm w §8. Nie powstają osobne dokumenty o projekcie, dzienniki sesji ani archiwa; historia jest w commitach. |
-| D-11 | PeerJS zostaje, ale za własnym API w `network/` | ZAŁOŻENIE | E3-08 | Technologię połączenia da się wymienić bez zmian w reszcie aplikacji. |
+| D-11 | PeerJS zostaje, ale za własnym API w `network/` | POTWIERDZONA 2026-12-09 | — | Technologię połączenia da się wymienić bez zmian w reszcie aplikacji. Rewizja E3-08: to, czy sieć przepuści połączenie, zależy od NAT i przekaźnika, a nie od biblioteki — inna biblioteka WebRTC tego nie zmieni; PeerJS i jego publiczny serwer sygnalizacji działają (testy na prawdziwym serwerze, także z GitHub Pages). |
 | D-12 | Canvas 2D | ZAŁOŻENIE | E5-01 | WebGL tylko wtedy, gdy jakość deformacji naprawdę tego wymaga. |
 | D-13 | Stworek to wspólny szkielet (kręgosłup z fizyką) z przypiętymi punktami rysunku, a nie niezależnie poruszające się kreski | ZAŁOŻENIE | E5-01 | Kształt nie rozjeżdża się w ruchu; parser i format K-1 nie zakładają jednej kreski. |
 | D-14 | Rysunek żyje w logicznym układzie współrzędnych. Pusta kartka przyjmuje proporcje ekranu gościa (w granicach 1:2–2:1), pierwsza kreska zamraża je do wyczyszczenia, a proporcje są zapisane w rysunku | POTWIERDZONA 2026-12-09 | — | Wygląda tak samo u gościa i hosta, niezależnie od ekranu; obrót w trakcie rysowania zmniejsza kartkę, a nie zmienia jej kształtu; host i silnik przyjmują każde proporcje z tego zakresu. |
-| D-15 | Wdrożenie testowe na darmowym hostingu statycznym już w etapie 3 | ZAŁOŻENIE | E3-07 | Test z sieci komórkowej wymaga publicznego adresu HTTPS; usługę wybiera użytkownik. |
+| D-15 | Wdrożenie testowe na darmowym hostingu statycznym już w etapie 3 | POTWIERDZONA 2026-12-09 | — | Test z sieci komórkowej wymaga publicznego adresu HTTPS. Wybór użytkownika z E3-07: GitHub Pages z publicznego repozytorium `mateuszpio13-bot/live_creature` (§3.1). Pages podaje pliki z `Cache-Control: max-age=600`, więc po wdrożeniu przeglądarka może jeszcze do 10 min używać starych modułów (polityka cache: E8-04). |
 | D-16 | Testy jednostkowe wbudowanym `node --test`, bez zależności | ZAŁOŻENIE | — | Logika jest oddzielona od DOM, żeby dało się ją uruchomić w Node. Sprawdzone w E0-02: działa bez `package.json`. |
 | D-17 | Dźwięk tylko u hosta | ZAŁOŻENIE | E7-01 | Wynika z D-02. |
 | D-18 | Komentarze i dokumentacja po polsku; identyfikatory i nazwy plików po angielsku | ZAŁOŻENIE | na życzenie | Zasada 11 w §0.2. |
@@ -157,11 +157,11 @@ Statusy: **POTWIERDZONA** — wybór użytkownika. **ZAŁOŻENIE** — przyjęte
 - Aplikacja statyczna: HTML, CSS i czyste ES Modules (`<script type="module">`), bez bundlera i bez kroku budowania.
 - Canvas 2D do rysowania i do renderowania stworka (D-12).
 - Pointer Events jako jedyna ścieżka wejścia dla myszy, dotyku i pióra.
-- PeerJS/WebRTC do połączenia P2P host–gość (D-11), sygnalizacja przez darmowy publiczny serwer PeerJS (`0.peerjs.com:443`). Biblioteka: PeerJS 1.5.5 (MIT) — `vendor/peerjs/peerjs.min.js`, kopia bez zmian z paczki npm (suma SHA-512 zgodna z rejestrem). Plik nie jest modułem ES: `import()` przy tworzeniu pokoju lub dołączaniu wykonuje go i zostawia `window.peerjs`. Połączenie danych: `serialization: 'raw'` (napisy K-2) i `reliable: true` — bez tego PeerJS tworzy kanał nieuporządkowany. ICE (wybór użytkownika z E3-03): STUN `stun.l.google.com:19302` i darmowy TURN projektu PeerJS (`eu-0`/`us-0.turn.peerjs.com:3478`, publiczne hasło z biblioteki) jako zapas, gdy sieć blokuje połączenie bezpośrednie; kanał jest szyfrowany od końca do końca. Identyfikator hosta: `live-creature-KOD`. Wszystko w `APP_CONFIG.network`; kod PeerJS zna tylko `network/peer-manager.js`.
-- HTTPS nie gwarantuje połączenia P2P przez każdy NAT lub firewall. Płatny TURN jest wykluczony (D-07), więc część sieci może nie zadziałać — aplikacja ma to powiedzieć wprost.
+- PeerJS/WebRTC do połączenia P2P host–gość (D-11), sygnalizacja przez darmowy publiczny serwer PeerJS (`0.peerjs.com:443`). Biblioteka: PeerJS 1.5.5 (MIT) — `vendor/peerjs/peerjs.min.js`, kopia bez zmian z paczki npm (suma SHA-512 zgodna z rejestrem). Plik nie jest modułem ES: `import()` przy tworzeniu pokoju lub dołączaniu wykonuje go i zostawia `window.peerjs`. Połączenie danych: `serialization: 'raw'` (napisy K-2) i `reliable: true` — bez tego PeerJS tworzy kanał nieuporządkowany. ICE: tylko STUN `stun.l.google.com:19302` — połączenie wyłącznie bezpośrednie, szyfrowane od końca do końca. Przekaźnika TURN nie ma (decyzja użytkownika z E3-08): darmowy TURN projektu PeerJS wybrany w E3-03 przestał istnieć (`eu-0`/`us-0.turn.peerjs.com` bez rekordów DNS), publiczny Open Relay (Metered) jest wyłączony (nazwa wskazuje adres 192.0.2.1 przeznaczony tylko do dokumentacji), a darmowe plany innych dostawców wymagają konta i hasła jawnego w kodzie strony. Identyfikator hosta: `live-creature-KOD`. Wszystko w `APP_CONFIG.network`; kod PeerJS zna tylko `network/peer-manager.js`.
+- HTTPS nie gwarantuje połączenia P2P przez każdy NAT lub firewall. Przekaźnika TURN nie ma (D-07, E3-08), więc część sieci nie zadziała — aplikacja mówi to wprost.
 - Biblioteki zewnętrzne (PeerJS, generator QR) w przypiętych wersjach; źródło — CDN albo kopia w repozytorium — jest uzgadniane z użytkownikiem w chwili dodawania (D-09).
 - Generator QR (wybór użytkownika z E3-05): qrcode-generator 2.0.4 (MIT, Kazuhiko Arase) — `vendor/qrcode-generator/qrcode.mjs`, moduł ES bez importów, kopia bez zmian z paczki npm (sumy SHA-1 i SHA-512 paczki zgodne z rejestrem; SHA-256 pliku `ea91d711…11b7c0`); paczka nie ma pliku licencji, więc `LICENSE` obok to tekst MIT z nagłówka pliku. Wczytywany przez `import()` dopiero przy pierwszym pokoju hosta — gość go nie pobiera. Znaki koduje jako pojedyncze bajty, więc przyjmuje tylko ASCII (link z `guestUrl` zawsze nim jest). Korekcja błędów M, margines 4 pola (`APP_CONFIG.room`); obraz to SVG budowane w `ui/qr-code.js`.
-- Hosting statyczny z HTTPS na darmowym planie; usługę wybiera użytkownik w E3-07 (D-15).
+- Hosting: GitHub Pages (D-15) — https://mateuszpio13-bot.github.io/live_creature/, strona z gałęzi `main` repozytorium `mateuszpio13-bot/live_creature` (katalog główny; `.nojekyll`, więc pliki idą bez przetwarzania). Wdrożenie to push na `main`; GitHub przebudowuje stronę w ok. 30 s. Commity mają adres noreply z GitHuba (prywatny e-mail użytkownika nie trafia do historii).
 - Logika (model rysunku, protokół, parser, fizyka) nie dotyka DOM i nie ma efektów ubocznych przy imporcie — dzięki temu testuje się ją w Node, bez przeglądarki (D-16).
 
 ### 3.2 Struktura katalogów
@@ -287,7 +287,7 @@ Wymagania znane już teraz:
 - Zainstalowane: Node.js v24.18.0 i Git 2.55 (stan na 2026-12-09).
 - Uruchamianie aplikacji lokalnie: `node tools/dev-server.mjs` (port 8080, inny: `--port N`) — własny serwer na wbudowanych modułach Node, bez Live Server. Wypisuje adres dla komputera i adres `http://192.168.x.x:8080/` dla telefonu w tej samej sieci; nie serwuje plików z kropką (`.git`, `.claude`) i wyłącza pamięć podręczną. Telefon dosięgnie serwera tylko wtedy, gdy Zapora Windows przepuszcza Node w profilu sieci komputera. Serwer lokalny służy tylko do pracy w domowej sieci; znajomi łączą się przez internet z hostingu HTTPS (D-15, E3-07).
 - Testy jednostkowe: `node --test` w folderze projektu (D-16) — uruchamia wszystkie pliki `tests/unit/*.test.js`; bez `package.json` i bez zależności.
-- Test w przeglądarce: `node tools/browser-check.mjs` — Edge wbudowany w Windows, bez okna i bez instalacji. Sam startuje serwer na 127.0.0.1, otwiera start, hosta i gościa w rozmiarach telefonu (pion, poziom) i laptopa, zgłasza błędy konsoli, nieudane żądania, poziome przepełnienie i nachodzące na siebie elementy. Wynik: PASS, FAIL (kod 1) albo BLOCKED (kod 2); zrzuty w `.cache/browser-check/shots/`. `--url https://…/` sprawdza wdrożenie, `--scenario plik.json` — własne kroki (format w nagłówku narzędzia), w tym przeciągnięcia prawdziwą myszą i dotykiem oraz gest dwoma palcami (`"pinch"`; po nim Edge bez okna nie przekazuje dotyku stronom wczytanym później, więc takie kroki idą na koniec scenariusza); rysowanie: `--scenario tests/browser/drawing.json` (pełnego ekranu Edge bez okna zawsze odmawia, więc kroki E3-11 podstawiają przeglądarkę — prawdziwe przełączenie sprawdza telefon). Serwer sygnalizacji PeerJS jest w testach zablokowany, chyba że scenariusz ma `"signaling": true` — jak `tests/browser/joining.json` (host i goście w ramkach jednej karty, prawdziwy serwer; wynik zależy od internetu) , `tests/browser/sharing.json` (link, kopiowanie, QR) i `tests/browser/live-drawing.json` (gość w ramce rysuje prawdziwą myszą — `"frame"` w kroku; host ma ten sam rysunek po kreskach, cofnięciu, wyczyszczeniu, starciu gumką, zerwaniu połączenia (gość wraca sam) i odświeżeniu strony gościa, opóźnienie mierzone od puszczenia myszy) i `tests/browser/host-recovery.json` (host i gość w osobnych ramkach: odświeżenie hosta z tym samym kodem, utrata serwera sygnalizacji, zamknięcie pokoju „Wstecz” i zamknięciem karty hosta — ten krok czeka na koniec serii prób, ok. 50 s). Emulacja nie zastępuje telefonu: dotyk, gesty i sieć sprawdza użytkownik (§6.3).
+- Test w przeglądarce: `node tools/browser-check.mjs` — Edge wbudowany w Windows, bez okna i bez instalacji. Sam startuje serwer na 127.0.0.1, otwiera start, hosta i gościa w rozmiarach telefonu (pion, poziom) i laptopa, zgłasza błędy konsoli, nieudane żądania, poziome przepełnienie i nachodzące na siebie elementy. Wynik: PASS, FAIL (kod 1) albo BLOCKED (kod 2); zrzuty w `.cache/browser-check/shots/`. `--url https://mateuszpio13-bot.github.io/live_creature/` sprawdza wdrożenie, `--scenario plik.json` — własne kroki (format w nagłówku narzędzia), w tym przeciągnięcia prawdziwą myszą i dotykiem oraz gest dwoma palcami (`"pinch"`; po nim Edge bez okna nie przekazuje dotyku stronom wczytanym później, więc takie kroki idą na koniec scenariusza); rysowanie: `--scenario tests/browser/drawing.json` (pełnego ekranu Edge bez okna zawsze odmawia, więc kroki E3-11 podstawiają przeglądarkę — prawdziwe przełączenie sprawdza telefon). Serwer sygnalizacji PeerJS jest w testach zablokowany, chyba że scenariusz ma `"signaling": true` — jak `tests/browser/joining.json` (host i goście w ramkach jednej karty, prawdziwy serwer; wynik zależy od internetu) , `tests/browser/sharing.json` (link, kopiowanie, QR) i `tests/browser/live-drawing.json` (gość w ramce rysuje prawdziwą myszą — `"frame"` w kroku; host ma ten sam rysunek po kreskach, cofnięciu, wyczyszczeniu, starciu gumką, zerwaniu połączenia (gość wraca sam) i odświeżeniu strony gościa, opóźnienie mierzone od puszczenia myszy) i `tests/browser/host-recovery.json` (host i gość w osobnych ramkach: odświeżenie hosta z tym samym kodem, utrata serwera sygnalizacji, zamknięcie pokoju „Wstecz” i zamknięciem karty hosta — ten krok czeka na koniec serii prób, ok. 50 s). Emulacja nie zastępuje telefonu: dotyk, gesty i sieć sprawdza użytkownik (§6.3).
 - Kontrola planu i briefingu: `node .claude/hooks/session-briefing.mjs --sprawdz`.
 
 ## 4. Standardy techniczne
@@ -318,8 +318,8 @@ Wymagania znane już teraz:
 - Obsłuż przepełnienie bufora i przeciążenie (kontrola przepływu w `transport-queue.js`).
 - Po połączeniu i ponownym połączeniu gość wysyła pełną migawkę rysunku — host nigdy nie zgaduje brakujących kresek.
 - Stan połączenia pokazywany użytkownikowi musi być prawdziwy: wykrywaj zerwanie, nie zakładaj, że połączenie trwa.
-- Błąd połączenia rejestruj raz i czytelnie; komunikat mówi użytkownikowi, co może zrobić.
-- Płatny TURN jest wykluczony (D-07); darmowe alternatywy ocenia E3-08.
+- Błąd połączenia rejestruj raz i czytelnie; komunikat mówi użytkownikowi, co może zrobić. Szczegóły (przyczyny z PeerJS, cisza pulsu, utrata serwera) idą do `logger.info` — konsola pokazuje je w trybie diagnostycznym: `debug` w adresie (np. `?room=K7QM&debug`), zapamiętany w karcie.
+- Przekaźnika TURN nie ma: płatny wyklucza D-07, a darmowego bez konta nie ma (ocena E3-08 w §3.1). Do tematu wraca E8, jeśli w praktyce sieci zawiodą.
 
 ### 4.4 Pętla animacji i fizyka
 
@@ -417,8 +417,8 @@ Każdy etap ma dwa wiersze sterujące. **Model i moc** to zalecenie w postaci `m
 - [x] **E3-09 Grubość pióra** — `src/drawing/input.js`, `src/ui/guest-ui.js`, K-1, K-2 (decyzja użytkownika po teście E3-06). Trzy pióra (K-1): grubość względem kartki, zapisana w kresce, więc host widzi ją jak gość. Gość bez powiększania palcami (§4.2). *Gotowe, gdy:* PASS i potwierdzenie użytkownika na telefonie i komputerze.
 - [x] **E3-10 Gumka** — `src/drawing/`, `src/ui/guest-ui.js`, K-1 (decyzja użytkownika po teście E3-09). Ściera fragmenty kresek pod palcem (myszą i rysikiem dwa razy mniejsza); „Cofnij” cofa też starcie. Protokół bez zmian. *Gotowe, gdy:* PASS i potwierdzenie użytkownika na telefonie i komputerze.
 - [x] **E3-11 Pełny ekran** — `src/ui/guest-ui.js` (decyzja użytkownika po teście E3-10). Przycisk obok kodu pokoju włącza i wyłącza pełny ekran (bez paska adresu); bez wsparcia przeglądarki (iPhone) jest ukryty. *Gotowe, gdy:* PASS i potwierdzenie użytkownika na telefonie.
-- [ ] **E3-07 Odporność i wdrożenie testowe** — timeouty, rozłączenie, ponowne połączenie, odświeżenie strony, zamknięcie pokoju (uzupełnij tabelę w §1.2). Wdrożenie testowe na darmowy hosting z HTTPS: usługę wybiera użytkownik i sam je wykonuje albo wyraźnie zleca (D-15).
-- [ ] **E3-08 Testy sieciowe** — policz, w ilu sieciach P2P zawodzi, i zrewiduj D-11 przy warunku D-07; wynik trafia do podsumowania etapu.
+- [x] **E3-07 Odporność i wdrożenie testowe** — timeouty, rozłączenie, ponowne połączenie, odświeżenie strony, zamknięcie pokoju (uzupełnij tabelę w §1.2). Wdrożenie testowe na darmowy hosting z HTTPS: usługę wybiera użytkownik i sam je wykonuje albo wyraźnie zleca (D-15).
+- [x] **E3-08 Testy sieciowe** — policz, w ilu sieciach P2P zawodzi, i zrewiduj D-11 przy warunku D-07; wynik trafia do podsumowania etapu.
 
 **Testy etapu:** dwie karty na jednym komputerze; telefon i komputer w jednej sieci; telefon przez sieć komórkową; błędny kod; zamknięcie karty; utrata sieci; ponowne wejście.
 
@@ -434,12 +434,12 @@ Każdy etap ma dwa wiersze sterujące. **Model i moc** to zalecenie w postaci `m
 
 **Zadania**
 
-- [ ] **E4-01 API silnika i piaskownica** — `src/creature/creature.js`, `src/creature/creature-config.js`, `dev/sandbox.html`. Publiczne API silnika oraz strona do prób bez sieci: rysujesz myszą, klikasz OŻYW. *Gotowe, gdy:* kontrakt K-3 jest zapisany w §3.4.
-- [ ] **E4-02 Parser rysunku** — `src/creature/creature-parser.js`, `tests/unit/creature-parser.test.js`. Wiele niezależnych kresek zamienia na opis postaci: oś ciała, przypisanie kresek, kandydaci na oczy. Bez założenia, że stworek to jedna kreska.
+- [ ] **E4-01 API silnika i piaskownica** — `src/creature/creature.js`, `src/creature/creature-config.js`, `dev/sandbox.html`. Publiczne API silnika oraz strona do prób bez sieci: rysujesz myszą, klikasz OŻYW. Silnik dostaje migawkę K-1 (`drawing.snapshot()`), nie żywy model: u hosta gość dalej rysuje i ściera, a tablice modelu zmieniają się w miejscu. *Gotowe, gdy:* kontrakt K-3 jest zapisany w §3.4.
+- [ ] **E4-02 Parser rysunku** — `src/creature/creature-parser.js`, `tests/unit/creature-parser.test.js`. Wiele niezależnych kresek zamienia na opis postaci: oś ciała, przypisanie kresek, kandydaci na oczy. Bez założenia, że stworek to jedna kreska, ani że kolejność lub liczba kresek coś znaczą: gumka tnie kreski na kawałki (także kropki), a cofnięcie starcia zmienia kolejność.
 - [ ] **E4-03 Pętla i pierwszy szkielet** — `src/creature/rig.js`, `src/creature/physics/springs.js`. Jedna pętla `requestAnimationFrame`, stały krok fizyki, limit skoku czasu; kręgosłup jako elastyczny łańcuch z przypiętymi punktami rysunku (D-13).
 - [ ] **E4-04 Renderer** — `src/creature/render/creature-renderer.js`. Rysowanie zdeformowanych kresek na scenie hosta.
 - [ ] **E4-05 Oczy i ruch spoczynkowy** — `src/creature/animation/blinking.js`. Oczy dodawane, gdy rysunek ich nie zawiera; mruganie; lekki ruch w spoczynku.
-- [ ] **E4-06 OŻYW u hosta** — podłączenie silnika do widoku hosta: start, zatrzymanie, ponowne ożywienie, odporność na szybkie klikanie.
+- [ ] **E4-06 OŻYW u hosta** — podłączenie silnika do widoku hosta: start, zatrzymanie, ponowne ożywienie, odporność na szybkie klikanie. Rozstrzygnij, gdzie stworek stoi: scena hosta leży dziś pod nieprzezroczystą kartką gościa — w ramce kartki albo z kartką chowaną po OŻYW.
 
 **Testy etapu:** rysunek krótki i długi; wiele oddzielnych kresek; bardzo mały i bardzo duży; bez oczu; szybkie klikanie OŻYW; ponowne ożywienie; zatrzymanie i wznowienie; 10 minut animacji bez rozjechania się kształtu.
 
@@ -482,7 +482,7 @@ Każdy etap ma dwa wiersze sterujące. **Model i moc** to zalecenie w postaci `m
 - [ ] **E6-03 Podążanie** — stworek idzie za kursorem lub palcem hosta.
 - [ ] **E6-04 Impreza** — osobne zachowanie, niezależne od pozostałych.
 - [ ] **E6-05 Panel hosta** — przyciski trybów w `host-ui.js` (D-06).
-- [ ] **E6-06 Stan u gościa** — statusy hosta w protokole (ożywiony, aktywny tryb) i zachowanie przy utracie połączenia. Zdecyduj z użytkownikiem, czy gość ma też prowadzić stworka palcem.
+- [ ] **E6-06 Stan u gościa** — statusy hosta w protokole (ożywiony, aktywny tryb) i zachowanie przy utracie połączenia. Zdecyduj z użytkownikiem, czy gość ma też prowadzić stworka palcem. Ponowne przyjęcie tego samego gościa nie zmienia stanu sesji hosta (`connected`), więc wysyłka stanu stworka po każdym przyjęciu potrzebuje zdarzenia sesji po każdym `welcome`.
 
 **Testy etapu:** przełączanie trybów w trakcie ruchu; szybkie wielokrotne przełączanie; opóźnienia sieci; utrata połączenia; zgodność stanu pokazywanego gościowi ze stanem hosta.
 
@@ -517,7 +517,7 @@ Każdy etap ma dwa wiersze sterujące. **Model i moc** to zalecenie w postaci `m
 
 **Zadania**
 
-- [ ] **E8-01 Pomiary** — `src/utils/performance.js`. Czas klatki oraz liczba i rozmiar wiadomości.
+- [ ] **E8-01 Pomiary** — `src/utils/performance.js`. Czas klatki oraz liczba i rozmiar wiadomości. Zmierz też gumkę: każdy jej ruch, który tnie kreskę, wysyła `stroke-remove` i wszystkie punkty kawałków (szacunek: 100–200 KB/s przy długiej kresce).
 - [ ] **E8-02 Pętla animacji** — usuń zbędne alokacje wskazane przez pomiary.
 - [ ] **E8-03 Urządzenia** — słabszy telefon, obie orientacje, różne rozmiary ekranu.
 - [ ] **E8-04 Publikacja** — docelowy darmowy hosting z HTTPS (D-07, D-15) i polityka cache dla plików modułów.
@@ -593,7 +593,7 @@ Jedyna pamięć o zakończonych etapach: status i podsumowanie do dwóch zdań (
 | 0. Fundament projektu | DONE | Repozytorium (LF, `.gitignore`); `tools/dev-server.mjs` działa przez localhost i adres LAN, `node --test` 4/4 PASS. Dostęp z telefonu działa (Zapora: Node dozwolony w sieci prywatnej). |
 | 1. Szkielet aplikacji i interfejs | DONE | Start, widoki hosta i gościa, ostre płótno i stany (atrapa `?demo`) działają; `node --test` 15/15, Edge na komputerze i w emulacji telefonu PASS. Telefon z Androidem: PASS po poprawkach z tego testu („Wstecz” u hosta, układ w poziomie, pas atrapy `?demo`). |
 | 2. Rysowanie lokalne | DONE | Rysowanie palcem, myszą i piórem do modelu K-1: kartka dopasowana do ekranu, wygładzanie, blokada gestów, „Cofnij” i „Wyczyść” z potwierdzeniem. `node --test` 70/70, scenariusz `drawing.json` i test podstawowy PASS; telefon z Androidem PASS (poprawki z audytu — w emulacji). |
-| 3. Połączenie host–gość | TODO | |
+| 3. Połączenie host–gość | DONE | Pokój z kodem, linkiem i QR; rysunek gościa na żywo (pióra, gumka), puls, samo ponowne łączenie, odświeżenie po obu stronach, zamknięcie pokoju; wdrożenie na GitHub Pages, bez TURN (§7.2). `node --test` 222/222, test podstawowy i 5 scenariuszy PASS; telefon i komputer PASS w testach użytkownika. |
 | 4. Pierwsze ożywienie stworka | TODO | |
 | 5. Jakość fizyki i deformacji | TODO | |
 | 6. Zachowania sterowane przez hosta | TODO | |
@@ -608,13 +608,14 @@ Tylko problemy otwarte. Rozwiązany problem usuwa się z tabeli.
 
 | Problem | Priorytet | Jak odtworzyć |
 |---|---|---|
+| Bez przekaźnika TURN (E3-08, D-07) sieć, która nie przepuści połączenia bezpośredniego — np. NAT symetryczny po obu stronach albo firewall blokujący UDP (sieci firmowe, część publicznych Wi-Fi) — nie połączy się: gość widzi „Sieć blokuje połączenie”. Działa: jedno Wi-Fi oraz telefon na danych komórkowych z komputerem w domowym Wi-Fi (próby użytkownika); innych sieci nie mierzono | średnia | gość w sieci blokującej UDP (np. firmowej), host w innej sieci |
 | Po osiągnięciu limitu rysunku (1000 kresek albo 20 000 punktów) kartka po cichu przestaje przyjmować kreski, bez komunikatu | niska | zamalowywać dużą powierzchnię: limit punktów to ok. 40 000 px kreski przy odstępie punktów 2 px |
 
 ### 7.3 Ryzyka
 
 | ID | Ryzyko | Waga | Jak ograniczamy |
 |---|---|---|---|
-| R-1 | Część sieci (restrykcyjny NAT, firewall) blokuje P2P, a płatny TURN jest wykluczony (D-07) | wysoka | czytelny komunikat (E3-04); pomiar skali i ocena darmowych alternatyw (E3-08) |
+| R-1 | Część sieci (restrykcyjny NAT, firewall) blokuje P2P, a płatny TURN jest wykluczony (D-07) | wysoka | czytelny komunikat (E3-04); darmowego przekaźnika bez konta nie ma, więc aplikacja go nie używa (E3-08, §7.2); powrót w E8, jeśli w praktyce sieci zawiodą |
 | R-2 | Dowolnych kresek nie da się pewnie zamienić w sensowny szkielet | wysoka | wspólny szkielet niewymagający rozpoznania części (D-13); piaskownica do szybkich prób (E4-01) |
 | R-3 | Publiczny serwer sygnalizacji PeerJS bywa wolny lub niedostępny | średnia | timeouty, prawdziwe statusy i ponowna rejestracja pokoju (E3-07); własne API sieci pozwala wymienić technologię (D-11) |
 | R-4 | Niestabilna fizyka: eksplozja energii, drgania w spoczynku | średnia | stały krok, limity, testy stabilności (E4-03, E5-04) |

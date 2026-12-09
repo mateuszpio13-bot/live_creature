@@ -1,7 +1,8 @@
 // Rysunek gościa w pamięci karty (sessionStorage; decyzja użytkownika z E3-07, D-05). Odświeżenie strony albo
 // wyrzucenie karty z pamięci przez Androida nie kasuje kresek: po powrocie kartka wraca, a nowe połączenie
 // wysyła ją hostowi (migawka, K-2). Zapis należy do kodu pokoju — inny pokój zaczyna od pustej kartki —
-// i znika razem z kartą (tak działa sessionStorage). Nie dotyka DOM: magazyn i chwilę zapisu podaje wywołujący.
+// i znika razem z kartą (tak działa sessionStorage). Nie dotyka DOM: magazyn podaje wywołujący; zapis po zmianie
+// moduł odkłada sam, a natychmiastowy (ukrycie lub zamknięcie strony) zleca wywołujący przez save().
 
 import { APP_CONFIG } from '../config/app-config.js';
 import { logger } from '../utils/logger.js';

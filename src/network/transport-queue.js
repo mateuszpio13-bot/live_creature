@@ -89,9 +89,11 @@ export function createTransportQueue(drawing, { send, bufferedAmount }, options 
   }
 
   // Wysyłka od razu, jeśli od poprzedniej minęło `batchMs` (albo zmiana jest pilna), inaczej po tym czasie.
+  // Czekanie nie przekracza `batchMs`: zegar systemowy cofnięty przez synchronizację czasu w telefonie
+  // wstrzymałby inaczej punkty kreski aż do podniesienia palca.
   function schedule({ urgent = false } = {}) {
     if (stopped) return;
-    const wait = urgent ? 0 : Math.max(0, lastSendAt + batchMs - Date.now());
+    const wait = urgent ? 0 : Math.min(batchMs, Math.max(0, lastSendAt + batchMs - Date.now()));
     if (wait === 0) {
       flush();
     } else if (timer === null) {

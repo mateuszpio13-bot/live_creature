@@ -385,6 +385,21 @@ test('połączenie bez powitania jest zamykane po czasie i nie blokuje pokoju', 
   assert.equal(silent.open, false);
 });
 
+test('zamknięcie pokoju w trakcie powitania odwołuje zegar powitania', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const net = createFakeNetwork();
+  const host = createHostSession({ openPeer: net.openPeer });
+  await host.open();
+  await (await net.openPeer()).connect(host.roomCode);
+  await settle();
+  assert.equal(host.state, 'connecting');
+  host.close();
+  t.mock.timers.tick(closeLingerMs); // peer hosta znika i sam zamyka swoje połączenia
+  const closes = t.mock.method(net.pairs[0].hostSide, 'close');
+  t.mock.timers.tick(handshakeTimeoutMs);
+  assert.equal(closes.mock.callCount(), 0, 'po końcu pokoju zegar powitania niczego już nie zamyka');
+});
+
 test('inna wersja protokołu: host odmawia (protocol) i czeka dalej; gość rozpoznaje starszego hosta', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const net = createFakeNetwork();

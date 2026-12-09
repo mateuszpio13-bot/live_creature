@@ -25,6 +25,7 @@ export function createLogger({
 } = {}) {
   /** klucz komunikatu → kiedy ostatnio wypisany i ile powtórzeń od tego czasu pominięto */
   const recent = new Map();
+  let showInfo = debug;
 
   function report(level, context, detail) {
     const message = detail instanceof Error ? detail.message : String(detail ?? '');
@@ -47,7 +48,11 @@ export function createLogger({
   return {
     error: (context, detail) => report('error', context, detail),
     warn: (context, detail) => report('warn', context, detail),
-    info: (context, detail) => (debug ? report('info', context, detail) : false),
+    info: (context, detail) => (showInfo ? report('info', context, detail) : false),
+    /** Tryb diagnostyczny: konsola dostaje też wpisy `info` (włącza go app.js — §4.3). */
+    setDebug(on) {
+      showInfo = Boolean(on);
+    },
   };
 }
 

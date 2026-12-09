@@ -149,8 +149,8 @@ export function createHostSession({ drawing, roomCode: previousCode = null, open
    *   przyjęty gość i puls jego połączenia
    */
   let guest = null;
-  /** połączenia, które czekają na powitanie */
-  const greeting = new Set();
+  /** połączenia, które czekają na powitanie → zegar, po którym połączenie bez powitania jest zamykane */
+  const greeting = new Map();
   /** peer odłączony od serwera sygnalizacji — pokój działa, ale nikt nowy go nie znajdzie */
   let signalingLost = false;
   /** kolejne nieudane ponowne rejestracje — wyznaczają odstęp następnej */
@@ -222,6 +222,13 @@ export function createHostSession({ drawing, roomCode: previousCode = null, open
     guest = null;
   }
 
+  // Koniec pokoju odwołuje też zegary powitań — inaczej kilka sekund później zamykałyby połączenia
+  // pokoju, którego już nie ma, i zapisywały o tym ostrzeżenie.
+  function stopGreetings() {
+    for (const greetingTimer of greeting.values()) clearTimeout(greetingTimer);
+    greeting.clear();
+  }
+
   function fail(code) {
     if (isOver()) return;
     setState('error', code);
@@ -229,7 +236,7 @@ export function createHostSession({ drawing, roomCode: previousCode = null, open
     peer?.destroy();
     peer = null;
     releaseGuest();
-    greeting.clear();
+    stopGreetings();
   }
 
   // Cisza od przyjętego gościa znaczy, że zniknął bez pożegnania (zasięg, zamarła karta): pokój wraca
@@ -278,11 +285,9 @@ export function createHostSession({ drawing, roomCode: previousCode = null, open
     // Po odmowie lub zerwaniu powitania dalsze ramki tego połączenia nic już nie znaczą — także ponowne
     // `hello` w chwili, zanim połączenie faktycznie się zamknie.
     let dropped = false;
-    greeting.add(link);
-    refreshState();
 
     const stopGreeting = () => {
-      clearTimeout(timer);
+      clearTimeout(greeting.get(link));
       greeting.delete(link);
     };
     const drop = (message) => {
@@ -293,7 +298,8 @@ export function createHostSession({ drawing, roomCode: previousCode = null, open
       refreshState();
     };
     // Połączenie, które się nie przywita, nie może blokować pokoju.
-    const timer = setTimeout(() => drop('Gość nie przywitał się na czas — zamykam połączenie.'), handshakeTimeoutMs);
+    greeting.set(link, setTimeout(() => drop('Gość nie przywitał się na czas — zamykam połączenie.'), handshakeTimeoutMs));
+    refreshState();
 
     const refuse = (guestId, reason) => {
       dropped = true;
@@ -463,7 +469,7 @@ export function createHostSession({ drawing, roomCode: previousCode = null, open
       stopTimer();
       peer = null;
       releaseGuest();
-      greeting.clear();
+      stopGreetings();
       if (handle) setTimeout(() => handle.destroy(), closeLingerMs);
     },
   };

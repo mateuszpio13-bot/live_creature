@@ -72,36 +72,33 @@ export const APP_CONFIG = Object.freeze({
     // to też bezpieczna granica między przeglądarkami. Tekst protokołu to ASCII: znak = bajt.
     maxFrameBytes: 16 * 1024,
     // Największa wiadomość składana z części — chroni pamięć odbiorcy. Największy rysunek w limitach
-    // z `drawing` ma w JSON ok. 325 KiB (test protokołu go buduje).
+    // z `drawing` ma w JSON ok. 339 KiB (test protokołu go buduje).
     maxMessageBytes: 512 * 1024,
     // Serwer sygnalizacji: darmowy publiczny serwer PeerJS (D-07, D-11). Pośredniczy tylko przy zestawianiu
-    // połączenia; rysunek płynie potem bezpośrednio między urządzeniami albo przez przekaźnik TURN.
+    // połączenia; rysunek płynie potem bezpośrednio między urządzeniami.
     signaling: Object.freeze({ host: '0.peerjs.com', port: 443, secure: true, path: '/', key: 'peerjs' }),
-    // STUN (Google) pozwala urządzeniu poznać swój publiczny adres. Darmowy TURN projektu PeerJS przekazuje
-    // dane, gdy sieć blokuje połączenie bezpośrednie — wybór użytkownika z E3-03, bez kosztów (D-07).
-    // Kanał jest szyfrowany od końca do końca, więc przekaźnik nie odczyta rysunku. Hasło TURN jest publiczne
-    // (to wartości domyślne biblioteki), a nie sekret aplikacji.
-    iceServers: Object.freeze([
-      Object.freeze({ urls: 'stun:stun.l.google.com:19302' }),
-      Object.freeze({
-        urls: Object.freeze(['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478']),
-        username: 'peerjs',
-        credential: 'peerjsp',
-      }),
-    ]),
+    // STUN (Google) pozwala urządzeniu poznać swój publiczny adres, potrzebny do połączenia bezpośredniego
+    // przez NAT. Przekaźnika TURN nie ma (decyzja użytkownika z E3-08, D-07): darmowy TURN projektu PeerJS
+    // przestał istnieć, a inne darmowe wymagają konta i hasła jawnego w kodzie strony. Sieć, która nie
+    // przepuści połączenia bezpośredniego, kończy się komunikatem „Sieć blokuje połączenie” (§1.2).
+    iceServers: Object.freeze([Object.freeze({ urls: 'stun:stun.l.google.com:19302' })]),
     // Identyfikator hosta na wspólnym serwerze sygnalizacji to przedrostek i kod pokoju: kody innych
     // aplikacji korzystających z tego serwera nie trafią w nasze pokoje.
     peerIdPrefix: 'live-creature-',
     // Rejestracja na serwerze sygnalizacji to zwykle ułamek sekundy; dłużej znaczy, że serwer jest nieosiągalny.
     signalingTimeoutMs: 10_000,
     // Otwarcie połączenia. Brak pokoju serwer zgłasza od razu (w teście ok. 50 ms), więc ten czas dostają
-    // próby połączenia bezpośredniego i przez przekaźnik. Po nim uznajemy, że sieć blokuje połączenie.
+    // próby połączenia bezpośredniego. Po nim uznajemy, że sieć blokuje połączenie.
     connectTimeoutMs: 20_000,
     // Najwięcej losowań kodu, gdy wylosowany jest zajęty na serwerze. Przy ponad 200 tysiącach kodów
     // kilka kolizji z rzędu znaczy, że zawodzi coś innego — lepiej pokazać błąd, niż próbować bez końca.
     maxRoomCodeAttempts: 5,
     // Powitanie po otwarciu połączenia (hello → welcome albo reject) to jedna wymiana wiadomości.
     handshakeTimeoutMs: 5_000,
+    // Gość przed połączeniem pyta inne karty tej przeglądarki, czy jego identyfikatora nie używa już żywa
+    // karta (zduplikowana karta kopiuje pamięć karty — app.js). Odpowiedź przychodzi w kilka milisekund;
+    // reszta to zapas na zajęty wątek strony, a łączenie i tak trwa dłużej.
+    guestIdCheckMs: 200,
     // Puls przyjętego połączenia (network.js): co tyle każda strona wysyła `ping`, a druga od razu odpowiada
     // `pong`. Zerwanie, którego WebRTC nie zgłasza od razu albo wcale (telefon bez zasięgu, uśpiony laptop —
     // chwilowy stan ICE `disconnected` niczego nie zamyka), wykrywa dopiero cisza.
