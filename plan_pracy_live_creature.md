@@ -17,7 +17,7 @@
 | Pole | Wartość |
 |---|---|
 | Aktywny etap | 2 |
-| Czeka na użytkownika | test etapów 1–2 na telefonie: najpierw odblokowanie Node w Zaporze Windows (§7.2) |
+| Czeka na użytkownika | — |
 
 ### 0.2 Zasady
 
@@ -94,7 +94,7 @@ Sytuacje brzegowe — zachowanie ustala wskazane zadanie i wpisuje je do tej tab
 | Pokój zajęty (drugi gość) | czytelna odmowa (D-01) | E3-04 |
 | Sieć blokuje połączenie P2P | czytelny komunikat z podpowiedzią, co zrobić (D-07) | E3-04 |
 | Rozłączenie i ponowne połączenie | do ustalenia; rysunek nie może przepaść | E3-07 |
-| Odświeżenie strony gościa lub hosta | do ustalenia | E3-07 |
+| Odświeżenie strony gościa lub hosta | widok zostaje: gość ma adres `?room=`, host wpis w historii („Wstecz” wraca z niego do startu); co z pokojem i połączeniem — do ustalenia | E3-07 |
 | Zamknięcie pokoju przez hosta | do ustalenia | E3-07 |
 
 Kod pokoju to wygoda, a nie zabezpieczenie: cztery znaki dają małą przestrzeń. Jeden gość na pokój (D-01) ogranicza skutki zgadnięcia kodu; dodatkowe środki (limit prób, wygasanie nieaktywnych pokoi, losowy token w linku, potwierdzenie gościa przez hosta) ocenia E3-04. W kodzie front-endu nie ma żadnych sekretów ani kluczy.
@@ -268,7 +268,7 @@ Wymagania znane już teraz:
 - Zainstalowane: Node.js v24.18.0 i Git 2.55 (stan na 2026-12-09).
 - Uruchamianie aplikacji lokalnie: `node tools/dev-server.mjs` (port 8080, inny: `--port N`) — własny serwer na wbudowanych modułach Node, bez Live Server. Wypisuje adres dla komputera i adres `http://192.168.x.x:8080/` dla telefonu w tej samej sieci; nie serwuje plików z kropką (`.git`, `.claude`) i wyłącza pamięć podręczną. Telefon dosięgnie serwera tylko wtedy, gdy Zapora Windows przepuszcza Node w profilu sieci komputera. Serwer lokalny służy tylko do pracy w domowej sieci; znajomi łączą się przez internet z hostingu HTTPS (D-15, E3-07).
 - Testy jednostkowe: `node --test` w folderze projektu (D-16) — uruchamia wszystkie pliki `tests/unit/*.test.js`; bez `package.json` i bez zależności.
-- Test w przeglądarce: `node tools/browser-check.mjs` — Edge wbudowany w Windows, bez okna i bez instalacji. Sam startuje serwer na 127.0.0.1, otwiera start, hosta i gościa w rozmiarach telefonu (pion, poziom) i laptopa, zgłasza błędy konsoli, nieudane żądania i poziome przepełnienie. Wynik: PASS, FAIL (kod 1) albo BLOCKED (kod 2); zrzuty w `.cache/browser-check/shots/`. `--url https://…/` sprawdza wdrożenie, `--scenario plik.json` — własne kroki (format w nagłówku narzędzia). Emulacja nie zastępuje telefonu: dotyk, gesty i sieć sprawdza użytkownik (§6.3).
+- Test w przeglądarce: `node tools/browser-check.mjs` — Edge wbudowany w Windows, bez okna i bez instalacji. Sam startuje serwer na 127.0.0.1, otwiera start, hosta i gościa w rozmiarach telefonu (pion, poziom) i laptopa, zgłasza błędy konsoli, nieudane żądania, poziome przepełnienie i nachodzące na siebie elementy. Wynik: PASS, FAIL (kod 1) albo BLOCKED (kod 2); zrzuty w `.cache/browser-check/shots/`. `--url https://…/` sprawdza wdrożenie, `--scenario plik.json` — własne kroki (format w nagłówku narzędzia). Emulacja nie zastępuje telefonu: dotyk, gesty i sieć sprawdza użytkownik (§6.3).
 - Kontrola planu i briefingu: `node .claude/hooks/session-briefing.mjs --sprawdz`.
 
 ## 4. Standardy techniczne
@@ -369,7 +369,7 @@ Każdy etap ma dwa wiersze sterujące. **Model i moc** to zalecenie w postaci `m
 
 **Zadania**
 
-- [ ] **E2-01 Model rysunku** — `src/drawing/strokes.js`, `tests/unit/strokes.test.js`. Kreski w logicznym układzie współrzędnych (D-14), opcjonalne pole `role` (D-03), bez zależności od DOM. Ustal proporcje kartki (`APP_CONFIG.sheet.aspectRatio`, tymczasowo 3:4 — na telefonie w pionie zostawia dużo pustego miejsca). Model tworzy `app.js` i przekazuje widokowi gościa — w E3 czyta go też sieć. *Gotowe, gdy:* kontrakt K-1 jest zapisany w §3.4, a testy mają wynik PASS.
+- [ ] **E2-01 Model rysunku** — `src/drawing/strokes.js`, `tests/unit/strokes.test.js`. Kreski w logicznym układzie współrzędnych (D-14), opcjonalne pole `role` (D-03), bez zależności od DOM. Ustal proporcje kartki (`APP_CONFIG.sheet.aspectRatio`, tymczasowo 3:4 — na telefonie w pionie zostawia dużo pustego miejsca, a w poziomie kartka jest mała). Model tworzy `app.js` i przekazuje widokowi gościa — w E3 czyta go też sieć. *Gotowe, gdy:* kontrakt K-1 jest zapisany w §3.4, a testy mają wynik PASS.
 - [ ] **E2-02 Wejście wskaźnika** — `src/drawing/input.js`. Pointer Events: początek, ruch, koniec i anulowanie kreski; `setPointerCapture`; wiele kolejnych kresek.
 - [ ] **E2-03 Blokada gestów** — style i `input.js`. `touch-action: none` tylko na kartce; brak zaznaczania tekstu, przewijania i odświeżania przeciągnięciem w dół — sprawdzone na telefonie, bez zakładania, że sam CSS wystarczy.
 - [ ] **E2-04 Wygładzanie** — `src/drawing/smoothing.js` i test jednostkowy. Interpolacja i próbkowanie punktów bez odczuwalnego opóźnienia.
@@ -568,8 +568,8 @@ Jedyna pamięć o zakończonych etapach: status i podsumowanie do dwóch zdań (
 
 | Etap | Status | Podsumowanie |
 |---|---|---|
-| 0. Fundament projektu | DONE | Repozytorium (LF, `.gitignore`); `tools/dev-server.mjs` działa przez localhost i adres LAN, `node --test` 4/4 PASS. Dostęp z telefonu: BLOCKED przez Zaporę Windows (§7.2). |
-| 1. Szkielet aplikacji i interfejs | DONE | Start, widoki hosta i gościa, ostre płótno i stany (atrapa `?demo`) działają; po audycie architektury `node --test` 15/15, Edge na komputerze i w emulacji telefonu PASS, bez błędów konsoli. Prawdziwy telefon: NOT RUN (zapora, §7.2). |
+| 0. Fundament projektu | DONE | Repozytorium (LF, `.gitignore`); `tools/dev-server.mjs` działa przez localhost i adres LAN, `node --test` 4/4 PASS. Dostęp z telefonu działa (Zapora: Node dozwolony w sieci prywatnej). |
+| 1. Szkielet aplikacji i interfejs | DONE | Start, widoki hosta i gościa, ostre płótno i stany (atrapa `?demo`) działają; `node --test` 15/15, Edge na komputerze i w emulacji telefonu PASS. Telefon z Androidem: PASS po poprawkach z tego testu („Wstecz” u hosta, układ w poziomie, pas atrapy `?demo`). |
 | 2. Rysowanie lokalne | TODO | |
 | 3. Połączenie host–gość | TODO | |
 | 4. Pierwsze ożywienie stworka | TODO | |
@@ -586,7 +586,6 @@ Tylko problemy otwarte. Rozwiązany problem usuwa się z tabeli.
 
 | Problem | Priorytet | Jak odtworzyć |
 |---|---|---|
-| Telefon nie otwiera serwera lokalnego: sieć komputera ma profil Publiczny, Zapora Windows nie przepuszcza Node. Naprawa (użytkownik): profil Prywatny i „Zezwól” dla Node.js w sieciach prywatnych | wysoki — blokuje testy telefonu etapów 1–2 | `node tools/dev-server.mjs`, na telefonie w tej samej sieci adres „Telefon (Wi-Fi)” z konsoli |
 
 ### 7.3 Ryzyka
 

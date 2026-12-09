@@ -58,7 +58,8 @@ export function createStatusIndicator(role) {
 }
 
 /**
- * Atrapa do ręcznego przełączania stanów (adres z `?demo`). Do usunięcia, gdy stany poda sieć (E3).
+ * Atrapa do ręcznego przełączania stanów (adres z `?demo`). Do usunięcia, gdy stany poda sieć (E3-04),
+ * razem z regułami atrapy w layout.css.
  * @param {HTMLElement} container
  * @param {'host' | 'guest'} role
  * @param {(state: string) => void} onSelect
@@ -83,8 +84,23 @@ export function createStatusDemo(container, role, onSelect) {
   bar.addEventListener('click', handleClick);
   container.append(bar);
 
+  // Pasek ma własny pas u dołu ekranu: klasa i zmienna mówią widokom (layout.css), o ile odsunąć
+  // treść, zamiast chować ją pod przyciskami. Pas zależy od tego, w ilu rzędach mieszczą się przyciski.
+  const root = document.documentElement;
+  const reserveSpace = () => {
+    const band = bar.offsetHeight + parseFloat(getComputedStyle(bar).bottom);
+    root.style.setProperty('--status-demo-space', `${Math.ceil(band)}px`);
+  };
+  reserveSpace();
+  const resizeObserver = new ResizeObserver(reserveSpace);
+  resizeObserver.observe(bar);
+  root.classList.add('has-status-demo');
+
   return {
     destroy() {
+      resizeObserver.disconnect();
+      root.classList.remove('has-status-demo');
+      root.style.removeProperty('--status-demo-space');
       bar.removeEventListener('click', handleClick);
       bar.remove();
     },

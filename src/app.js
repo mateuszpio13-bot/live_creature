@@ -14,6 +14,10 @@ import { createStatusDemo } from './ui/status-ui.js';
 // Do usunięcia razem z createStatusDemo, gdy stany będzie podawać sieć (E3-04).
 const DEMO_PARAM = 'demo';
 
+// Widok hosta ma własny wpis w historii (ten sam adres, inny stan): „Wstecz” wraca z niego
+// do ekranu startowego, zamiast wyrzucać ze strony.
+const HOST_HISTORY_STATE = 'host';
+
 /**
  * Uruchamia aplikację w podanym kontenerze.
  * @param {HTMLElement} root
@@ -43,18 +47,26 @@ export function startApp(root) {
   const showStart = () =>
     show(() =>
       createStartView(root, {
-        onCreateRoom: showHost,
+        onCreateRoom: () => {
+          window.history.pushState({ view: HOST_HISTORY_STATE }, '');
+          showHost();
+        },
         // Gość z wpisanym kodem ląduje pod tym samym adresem co z linku: jedna ścieżka wejścia,
         // a odświeżenie strony zostawia go w pokoju.
         onJoin: (code) => window.location.assign(guestSearch(code)),
       }),
     );
 
-  // `?room=KOD` to gość; bez kodu — ekran startowy. Host nie ma własnego adresu:
-  // zostaje nim ten, kto na ekranie startowym utworzy pokój.
-  const roomCode = roomCodeFromSearch(window.location.search);
-  if (roomCode) showGuest(roomCode);
-  else showStart();
+  // `?room=KOD` to gość; wpis historii z „Utwórz pokój” — host (własnego adresu nie ma);
+  // poza tym ekran startowy. Ta sama decyzja zapada przy starcie, odświeżeniu i „Wstecz”/„Dalej”.
+  const route = () => {
+    const roomCode = roomCodeFromSearch(window.location.search);
+    if (roomCode) showGuest(roomCode);
+    else if (window.history.state?.view === HOST_HISTORY_STATE) showHost();
+    else showStart();
+  };
+  window.addEventListener('popstate', route);
+  route();
 }
 
 // Nieobsłużone błędy z dowolnego modułu trafiają do loggera zamiast ginąć w konsoli bez kontekstu.

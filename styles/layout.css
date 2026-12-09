@@ -118,16 +118,22 @@
   letter-spacing: 0.2em;
 }
 
-/* Atrapa stanów (?demo, E1-06) — do usunięcia razem z createStatusDemo w E3-04 */
+/* Atrapa stanów (?demo, E1-06) — do usunięcia razem z createStatusDemo w E3-04. Pasek ma własny pas
+   u dołu ekranu, a widoki odsuwają od niego treść (zmienną ustawia createStatusDemo). */
+.has-status-demo .host,
+.has-status-demo .guest {
+  padding-bottom: calc(var(--status-demo-space) + var(--space-2));
+}
+
 .status-demo {
   position: fixed;
   z-index: 10;
+  left: calc(var(--space-3) + var(--safe-left));
   right: calc(var(--space-3) + var(--safe-right));
   bottom: calc(var(--space-3) + var(--safe-bottom));
-  max-width: calc(100% - 2 * var(--space-3));
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
+  justify-content: center;
   gap: var(--space-1);
   padding: var(--space-2);
   border: 1px dashed var(--state-waiting);

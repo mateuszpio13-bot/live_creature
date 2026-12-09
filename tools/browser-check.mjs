@@ -1,7 +1,8 @@
 // Test strony w prawdziwej przeglądarce bez okna: Edge (wbudowany w Windows) sterowany protokołem
 // DevTools z samego Node — bez instalowania czegokolwiek (D-07, D-09). Zbiera błędy konsoli, wyjątki
-// i nieudane żądania, wykrywa poziome przepełnienie strony i robi zrzuty ekranu w rozmiarach telefonu
-// i komputera. Emulacja nie zastępuje prawdziwego telefonu (§6.3): nie odda dotyku, gestów ani sieci.
+// i nieudane żądania, wykrywa poziome przepełnienie strony i nachodzące na siebie elementy, robi zrzuty
+// ekranu w rozmiarach telefonu i komputera. Emulacja nie zastępuje prawdziwego telefonu (§6.3):
+// nie odda dotyku, gestów ani sieci.
 //
 // Użycie (z folderu projektu):
 //   node tools/browser-check.mjs                        strony domyślne na serwerze lokalnym (startuje go sam)
@@ -12,8 +13,9 @@
 // Wynik i kod wyjścia: PASS 0 · FAIL 1 (wykryto problem) · BLOCKED 2 (test się nie odbył).
 //
 // Scenariusz (JSON): { "block": ["*wzorzec*"], "steps": [ { "label": "…", "viewport": {…}, "goto": "./?room=TEST",
-//   "wait": 300, "eval": "wyrażenie JS", "checkOverflow": true, "shot": "nazwa" } ] }
-// Kolejność w kroku: viewport → goto → wait → eval → kontrola przepełnienia → zrzut.
+//   "wait": 300, "eval": "wyrażenie JS", "checkOverflow": true, "separate": [".a", ".b"], "shot": "nazwa" } ] }
+// Kolejność w kroku: viewport → goto → wait → eval → przepełnienie i nachodzenie → zrzut.
+// "separate": selektory widocznych elementów, z których żadne dwa nie mogą na siebie nachodzić.
 // viewport: { "width": 412, "height": 915, "dpr": 2.625, "mobile": true } albo nazwa z VIEWPORTS.
 // "goto" jest względne wobec adresu aplikacji; "block" blokuje pasujące adresy (test braku pliku lub biblioteki).
 
@@ -45,19 +47,27 @@ const AFTER_EVAL_MS = 150; // czas na odmalowanie po kliknięciu wykonanym w eva
 const EXIT_FAIL = 1;
 const EXIT_BLOCKED = 2;
 
-// Rozmiary z testów etapu 1: typowy Android w pionie i poziomie oraz laptop.
+// Widoczna część ekranu (bez pasków systemu i paska adresu Chrome), a nie pełny ekran: przy pełnym
+// 915×412 test przegapił OŻYW nachodzący na panel, który wyszedł na prawdziwym telefonie w poziomie.
+// Telefon to popularny mały Android (ekran 360×800) — co mieści się na nim, mieści się i na większych;
+// komputer to okno przeglądarki na laptopie 1366×768.
 const VIEWPORTS = Object.freeze({
-  phone: { width: 412, height: 915, dpr: 2.625, mobile: true },
-  'phone-landscape': { width: 915, height: 412, dpr: 2.625, mobile: true },
-  desktop: { width: 1366, height: 768, dpr: 1, mobile: false },
+  phone: { width: 360, height: 680, dpr: 3, mobile: true },
+  'phone-landscape': { width: 760, height: 290, dpr: 3, mobile: true },
+  desktop: { width: 1366, height: 650, dpr: 1, mobile: false },
 });
 
 // Strony domyślne. Host nie ma własnego adresu, więc jego widok otwiera kliknięcie na ekranie
 // startowym — gdy zmieni się ten ekran, popraw tu selektor.
 const DEFAULT_PAGES = [
   { name: 'start', path: './' },
-  { name: 'host', path: './', action: "document.querySelector('.start__create').click()" },
-  { name: 'guest', path: './?room=TEST' },
+  {
+    name: 'host',
+    path: './',
+    action: "document.querySelector('.start__create').click()",
+    separate: ['.host__panel', '.host__actions'],
+  },
+  { name: 'guest', path: './?room=TEST', separate: ['.guest__bar', '.guest__sheet'] },
 ];
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -93,6 +103,7 @@ function defaultScenario() {
         goto: page.path,
         eval: page.action,
         checkOverflow: true,
+        separate: page.separate,
         shot: `${page.name}-${viewport}`,
       });
     }
@@ -285,6 +296,28 @@ function describeArg(arg) {
   return arg.value ?? arg.description ?? arg.type;
 }
 
+// Wykonywana w przeglądarce (przekazana jako tekst, więc bez odwołań na zewnątrz): pary widocznych
+// elementów z podanych selektorów, które nachodzą na siebie o więcej niż piksel.
+function findOverlaps(selectors) {
+  const boxes = selectors.flatMap((selector) =>
+    [...document.querySelectorAll(selector)]
+      .map((element) => ({ selector, rect: element.getBoundingClientRect() }))
+      .filter(({ rect }) => rect.width > 0 && rect.height > 0),
+  );
+  const overlaps = [];
+  for (let i = 0; i < boxes.length; i += 1) {
+    for (let j = i + 1; j < boxes.length; j += 1) {
+      const [a, b] = [boxes[i].rect, boxes[j].rect];
+      const width = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+      const height = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+      if (width > 1 && height > 1) {
+        overlaps.push(`${boxes[i].selector} i ${boxes[j].selector} (${Math.round(width)}×${Math.round(height)} px)`);
+      }
+    }
+  }
+  return overlaps;
+}
+
 async function runScenario(cdp, scenario, baseUrl) {
   const problems = [];
   const results = [];
@@ -354,9 +387,13 @@ async function runScenario(cdp, scenario, baseUrl) {
       await cdp.send('Emulation.setTouchEmulationEnabled', viewport.mobile ? { enabled: true, maxTouchPoints: 5 } : { enabled: false });
     }
     if (step.goto) {
-      loaded = false;
-      await cdp.send('Page.navigate', { url: new URL(step.goto, baseUrl).href });
-      if (!(await waitFor(() => loaded, LOAD_TIMEOUT_MS))) problems.push(`[${label}] strona nie załadowała się w ${LOAD_TIMEOUT_MS} ms`);
+      // Przez pustą stronę: przejście pod bieżący adres przeglądarka zamienia na odświeżenie, które
+      // zachowuje stan historii (np. widok hosta), a "goto" ma zawsze dawać świeżo wczytaną stronę.
+      for (const url of ['about:blank', new URL(step.goto, baseUrl).href]) {
+        loaded = false;
+        await cdp.send('Page.navigate', { url });
+        if (!(await waitFor(() => loaded, LOAD_TIMEOUT_MS))) problems.push(`[${label}] ${url} nie załadowała się w ${LOAD_TIMEOUT_MS} ms`);
+      }
     }
     await sleep(step.wait ?? DEFAULT_WAIT_MS);
     if (step.eval) {
@@ -373,6 +410,10 @@ async function runScenario(cdp, scenario, baseUrl) {
         '(() => { const w = document.documentElement.scrollWidth; return w > innerWidth ? `${w} px przy oknie ${innerWidth} px` : ""; })()',
       );
       if (overflow) problems.push(`[${label}] strona szersza niż ekran: ${overflow}`);
+    }
+    if (step.separate?.length) {
+      const overlaps = await evaluate(`(${findOverlaps})(${JSON.stringify(step.separate)})`);
+      for (const overlap of overlaps) problems.push(`[${label}] nachodzą na siebie: ${overlap}`);
     }
     if (step.shot) {
       const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' });

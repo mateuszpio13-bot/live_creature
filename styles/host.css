@@ -1,9 +1,20 @@
-/* Widok hosta: scena na całe okno, panel pokoju i OŻYW unoszą się nad nią. */
+/* Widok hosta: scena na całe okno, a nad nią panel pokoju i OŻYW. Oba stoją w siatce, a nie
+   w pozycjonowaniu absolutnym, więc w żadnym rozmiarze okna nie wejdą na siebie (na telefonie
+   w poziomie OŻYW wjeżdżał na panel). */
 
 .host {
   position: fixed;
   inset: 0;
   overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: var(--space-4);
+  padding:
+    calc(var(--space-4) + var(--safe-top))
+    calc(var(--space-4) + var(--safe-right))
+    calc(var(--space-5) + var(--safe-bottom))
+    calc(var(--space-4) + var(--safe-left));
 }
 
 .host__scene {
@@ -16,12 +27,19 @@
     var(--bg);
 }
 
+/* Scena jest pozycjonowana, więc bez własnej warstwy przykryłaby panel i OŻYW. */
+.host__panel,
+.host__actions {
+  position: relative;
+  z-index: 1;
+}
+
 .host__panel {
-  position: absolute;
-  top: calc(var(--space-4) + var(--safe-top));
-  left: calc(var(--space-4) + var(--safe-left));
+  align-self: start;
+  justify-self: start;
   width: 320px;
-  max-height: calc(100% - 2 * var(--space-4) - var(--safe-top) - var(--safe-bottom));
+  max-width: 100%;
+  max-height: 100%; /* gdy okno jest bardzo niskie, panel przewija się w swoim polu siatki */
   overflow: auto;
   padding: var(--space-4);
   display: flex;
@@ -120,10 +138,7 @@
 
 /* OŻYW */
 .host__actions {
-  position: absolute;
-  left: 50%;
-  bottom: calc(var(--space-5) + var(--safe-bottom));
-  transform: translateX(-50%);
+  justify-self: center;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -148,16 +163,22 @@
 .host__hint {
   font-size: 0.8125rem;
   color: var(--text-dim);
-  white-space: nowrap;
+  text-wrap: balance; /* w wąskim polu łamie się w równe wiersze zamiast wychodzić poza nie */
 }
 
-/* Wąski ekran (host na telefonie — rzadki przypadek, ale nic nie może wyjść poza ekran) */
-@media (max-width: 600px) {
+/* Mało miejsca: wąski ekran (host na telefonie w pionie — rzadki przypadek) albo niski (telefon
+   w poziomie, małe okno). Mniejsze odstępy, kod i QR, żeby panel mieścił się bez przewijania. */
+@media (max-width: 600px), (max-height: 500px) {
+  .host {
+    gap: var(--space-3);
+    padding:
+      calc(var(--space-3) + var(--safe-top))
+      calc(var(--space-3) + var(--safe-right))
+      calc(var(--space-4) + var(--safe-bottom))
+      calc(var(--space-3) + var(--safe-left));
+  }
+
   .host__panel {
-    left: calc(var(--space-3) + var(--safe-left));
-    right: calc(var(--space-3) + var(--safe-right));
-    top: calc(var(--space-3) + var(--safe-top));
-    width: auto;
     gap: var(--space-3);
     padding: var(--space-3);
   }
@@ -169,5 +190,25 @@
   .room__qr {
     width: 88px;
     height: 88px;
+  }
+}
+
+/* Wąski ekran: panel na całą szerokość, OŻYW pod nim. */
+@media (max-width: 600px) {
+  .host__panel {
+    justify-self: stretch;
+    width: auto;
+  }
+}
+
+/* Niski i szeroki (telefon w poziomie): OŻYW obok panelu, na dole wolnej części ekranu. */
+@media (max-height: 500px) and (min-width: 601px) {
+  .host {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .host__actions {
+    align-self: end;
   }
 }
