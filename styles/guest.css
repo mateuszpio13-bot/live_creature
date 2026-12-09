@@ -1,0 +1,78 @@
+/* Widok gościa: pasek statusu u góry, pod nim kartka o stałych proporcjach, wpisana w resztę ekranu. */
+
+.guest {
+  /* fixed + inset: 0 trzyma widok dokładnie w widocznej części ekranu, także przy chowanym pasku adresu */
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  display: grid;
+  /* Jawna kolumna minmax(0, 1fr): bez niej zbyt szeroki pasek poszerzałby siatkę, a z nią kartkę (100cqw) */
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+}
+
+.guest__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 52px;
+  padding: var(--space-2) var(--space-4);
+}
+
+.guest__room {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-dim);
+}
+
+.guest__code {
+  margin-left: var(--space-1);
+  color: var(--text);
+  font-family: var(--font-mono);
+  letter-spacing: 0.12em;
+}
+
+.guest__status {
+  min-width: 0;
+}
+
+.guest__stage {
+  /* Kontener z wymiarami: kartka liczy swój rozmiar z dostępnej szerokości i wysokości (cqw/cqh) */
+  container-type: size;
+  display: grid;
+  place-items: center;
+  padding: 0 var(--space-3) var(--space-3);
+}
+
+.guest__sheet {
+  /* Największy prostokąt o proporcjach kartki, który mieści się w kontenerze.
+     --sheet-aspect ustawia guest-ui.js z app-config.js; celowo bez wartości zapasowej,
+     żeby brak zmiennej był widoczny od razu, a nie ukryty pod domyślnymi proporcjami. */
+  width: min(100cqw, 100cqh * var(--sheet-aspect));
+  aspect-ratio: var(--sheet-aspect);
+  container-type: inline-size; /* rozmiar podpowiedzi liczony od szerokości kartki */
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--paper);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 16px 40px rgba(0, 0, 0, 0.45);
+}
+
+/* Podpowiedź pod płótnem: tekst HTML skaluje się z kartką i nie przechwytuje dotyku */
+.guest__hint {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  color: color-mix(in srgb, var(--ink) 38%, transparent);
+  font-size: clamp(0.875rem, 6cqw, 1.75rem);
+  font-weight: 600;
+  text-align: center;
+  pointer-events: none;
+  user-select: none;
+}

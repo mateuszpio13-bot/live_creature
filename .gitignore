@@ -11,6 +11,9 @@ node_modules/
 Thumbs.db
 desktop.ini
 
+# Pliki robocze narzędzi (profil przeglądarki i zrzuty z tools/browser-check.mjs)
+.cache/
+
 # Logi i pliki tymczasowe
 *.log
 *.tmp

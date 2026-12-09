@@ -21,7 +21,7 @@
 //   node .claude/hooks/session-briefing.mjs --podglad --model claude-opus-5-5   z udawanym modelem rozmowy
 //   node .claude/hooks/session-briefing.mjs --sprawdz          kontrola planu: spójność, zwięzłość, limit
 
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -38,7 +38,8 @@ const SUMMARY_LIMIT = 300; // podsumowanie etapu ma być krótkie; dłuższe to 
 const PLAN_LINE_LIMIT = 750; // powyżej tego plan zaczyna puchnąć od dopisków
 const MARK_START = '<!-- BRIEFING:START';
 const MARK_END = '<!-- BRIEFING:END';
-const SKIPPED_DIRS = new Set(['.git', '.claude', 'node_modules']);
+// .cache to pliki robocze narzędzi (profil przeglądarki: tysiące plików) — nie są stanem projektu.
+const SKIPPED_DIRS = new Set(['.git', '.claude', '.cache', 'node_modules']);
 const DRIFT_TOLERANCE_MS = 60_000;
 const MAX_VISITED_FILES = 5000; // bezpiecznik: hook ma być szybki także w rozrośniętym projekcie
 const STDIN_TIMEOUT_MS = 500; // nie czekamy dłużej na dane wejściowe hooka
@@ -346,7 +347,8 @@ function readHookInput() {
       stdin.removeAllListeners('error');
       stdin.pause();
       try {
-        resolvePromise(JSON.parse(raw));
+        // Potok Windows PowerShell dokleja na początku BOM (U+FEFF), którego JSON.parse nie przyjmuje.
+        resolvePromise(JSON.parse(raw.replace(/^﻿/, '')));
       } catch {
         resolvePromise(null);
       }
@@ -359,6 +361,18 @@ function readHookInput() {
     stdin.on('end', finish);
     stdin.on('error', finish);
   });
+}
+
+// Model rozmowy może przyjść jako napis albo jako obiekt (np. { id, display_name });
+// bierzemy pierwszy napis, jaki jest. Brak modelu to nie błąd — briefing każe wtedy sprawdzić go ręcznie.
+function sessionModelFrom(input) {
+  const model = input?.model;
+  if (typeof model === 'string') return model;
+  if (model && typeof model === 'object') {
+    if (typeof model.id === 'string') return model.id;
+    if (typeof model.display_name === 'string') return model.display_name;
+  }
+  return undefined;
 }
 
 function emitForClaude(context, message) {
@@ -385,6 +399,14 @@ function check() {
 
   if (plan.activeStage !== null && !plan.stages.has(plan.activeStage)) {
     errors.push(`Aktywny etap ${plan.activeStage} nie ma sekcji „### Etap ${plan.activeStage}”.`);
+  }
+
+  // Sekcja 0 może kazać użyć agenta projektu (np. audyt na koniec etapu). Brak jego pliku
+  // wyszedłby dopiero przy zamykaniu etapu — tu wychodzi od razu.
+  for (const [, agent] of plan.core.matchAll(/agent `([a-z0-9-]+)`/g)) {
+    if (!existsSync(join(PROJECT_DIR, '.claude', 'agents', `${agent}.md`))) {
+      errors.push(`Sekcja 0 odwołuje się do agenta „${agent}”, a nie ma pliku .claude/agents/${agent}.md.`);
+    }
   }
 
   const ids = plan.tasks.map((task) => task.id);
@@ -481,8 +503,7 @@ try {
     console.log(`--- rozmiar: ${result.text.length}/${HARD_LIMIT} znaków`);
   } else {
     const input = await readHookInput();
-    const sessionModel = input && typeof input.model === 'string' ? input.model : undefined;
-    const result = build(undefined, sessionModel);
+    const result = build(undefined, sessionModelFrom(input));
     emitForClaude(result.text, summarize(result));
   }
 } catch (error) {

@@ -16,44 +16,43 @@
 
 | Pole | Wartość |
 |---|---|
-| Aktywny etap | 1 |
-| Czeka na użytkownika | odblokowanie Node w Zaporze Windows przed testami etapu 1 na telefonie (§7.2) |
-
-Postęp etapu pokazują pola wyboru zadań, a wynik zakończonych etapów — tabela w §7.1. Niczego więcej o przebiegu prac plan nie przechowuje.
+| Aktywny etap | 2 |
+| Czeka na użytkownika | test etapów 1–2 na telefonie: najpierw odblokowanie Node w Zaporze Windows (§7.2) |
 
 ### 0.2 Zasady
 
 1. **Zakres.** Pracuj wyłącznie w folderze `live_creature`. Nie czytaj, nie kopiuj i nie zmieniaj plików spoza niego. Niczego nie pobieraj ani nie instaluj bez wyraźnej zgody użytkownika.
-2. **Jedno okno rozmowy — jeden etap.** Zadania etapu rób po kolei; następne zaczynaj dopiero, gdy poprzednie przeszło swoje testy. Nie łącz w jednym kroku sieci, interfejsu, wejścia dotykowego, fizyki i zachowań.
-3. **Jedna metoda pracy.** Trzymaj się tego briefingu i standardów z §4. Nie twórz dodatkowych dokumentów (planów, raportów, podsumowań, ADR) i nie wprowadzaj innych szablonów pracy — także gdy podsuwa je skill lub wtyczka.
+2. **Jedno okno rozmowy — jeden etap.** Zadania rób po kolei: następne dopiero, gdy poprzednie przeszło testy. Nie łącz w jednym kroku sieci, interfejsu, wejścia dotykowego, fizyki i zachowań.
+3. **Jedna metoda pracy.** Trzymaj się tego briefingu i standardów z §4. Żadnych dodatkowych dokumentów (planów, raportów, ADR) ani innych szablonów pracy — także gdy podsuwa je skill lub wtyczka.
 4. **Plan bez śmieci.** W planie zmieniasz tylko: pole wyboru zadania, „Stan bieżący”, wiersz etapu w §7.1 oraz fakty, które naprawdę się zmieniły (decyzja, kontrakt, otwarty problem). Żadnych dzienników, opisów przebiegu prac ani archiwów — historia jest w commitach.
 5. **Oszczędzaj kontekst.** Plan i kod czytaj punktowo, nie całymi plikami bez potrzeby.
 6. **Najpierw czytaj.** Kod zmienianych plików, ich zależności i miejsca wywołań. Nie przebudowuj działającego modułu, nie zmieniaj publicznego API i nie usuwaj funkcji bez sprawdzenia użyć i bez uzasadnienia.
 7. **Nic dużego „przy okazji”.** Refaktoring, zmiana architektury lub protokołu, przebudowa fizyki to osobne zadania: najpierw plan, ryzyka i sposób wycofania.
 8. **Fizyka.** Parametry tylko w `creature-config.js`. Zmiana algorytmu wymaga testów, porównania przed/po i opisu wpływu na stabilność.
-9. **Testy uczciwie.** Po zmianie uruchom testy modułu i test podstawowy (§6.1). Wynik to PASS, FAIL, BLOCKED albo NOT RUN — nie zgłaszaj testu, którego nie wykonano. Prawdziwy telefon i prawdziwa sieć ważą więcej niż dwie karty przeglądarki.
+9. **Testy uczciwie.** Po zmianie uruchom testy modułu i test podstawowy (§6.1; T1–T2: `node tools/browser-check.mjs`). Wynik to PASS, FAIL, BLOCKED albo NOT RUN — nie zgłaszaj testu, którego nie wykonano. Prawdziwy telefon i sieć ważą więcej niż emulacja czy dwie karty przeglądarki.
 10. **Zależności i usługi** tylko z uzasadnieniem i zgodą użytkownika; żadnych płatnych (D-07).
 11. **Kod.** Jeden plik — jedna odpowiedzialność (granice: §3.3). Komentarze po polsku, wyjaśniają „dlaczego”; identyfikatory i nazwy plików po angielsku.
-12. **Nie zgaduj.** Brakuje informacji — zapytaj. ZAŁOŻENIA z §2 stosuj, a w zadaniu wskazanym jako rewizja potwierdź je z użytkownikiem.
+12. **Decyduj w granicach planu.** Decyzje techniczne podejmuj sam i nazwij je jednym zdaniem. Pytaj tylko o zakres, koszty, konta, instalacje, zmianę decyzji z §2 i testy, których nie zrobisz sam (telefon, sieć). Faktów nie zgaduj — sprawdzaj; ZAŁOŻENIE z §2 potwierdź w zadaniu rewizji danymi albo pytaniem.
 
 ### 0.3 Przebieg rozmowy
 
 **Start** — użytkownik wkleja polecenie zaczynające się od „START ETAPU” (pełny tekst: §8.2); samo „kontynuuj” znaczy to samo.
 
 1. To okno realizuje aktywny etap, od pierwszego nieodhaczonego zadania — chyba że po „START ETAPU” stoi inny numer.
-2. Zacznij odpowiedź od wiersza stanu: **Etap N — nazwa · zadania x/y · zaczynam od E#-## · zalecane: model · moc · briefing: z hooka albo wczytany skryptem**. Jeśli model tej rozmowy jest inny niż zalecany, dopisz to i zapytaj, czy kontynuować; decyzja należy do użytkownika.
-3. Przeczytaj sekcje z wiersza „Czytaj” (numery wierszy: mapa na końcu briefingu) i sprawdź stan faktyczny: pliki etapu, `git status`, `git log -5`. Jeśli lista zadań nie pasuje już do kodu lub decyzji, najpierw popraw ją w planie.
-4. Zapowiedz kolejność prac. Commit jest jeden — na koniec etapu, za zgodą użytkownika.
+2. Zacznij odpowiedź od wiersza stanu: **Etap N — nazwa · zadania x/y · zaczynam od E#-## · zalecane: model · moc · briefing: z hooka albo wczytany skryptem**. Jeśli model tej rozmowy jest inny niż zalecany, dopisz to i zapytaj, czy kontynuować.
+3. Przeczytaj sekcje z wiersza „Czytaj” (mapa wierszy: koniec briefingu) i sprawdź stan faktyczny: pliki etapu, `git status`, `git log -5`. Jeśli lista zadań nie pasuje już do kodu lub decyzji, najpierw popraw ją w planie.
+4. Zapowiedz kolejność prac i zacznij pierwsze zadanie. Commit jest jeden — na koniec etapu, za zgodą użytkownika.
 
-**Po każdym zadaniu:** testy tego zadania → pole wyboru na `[x]`. Nic więcej nie dopisuj do planu.
+**Każde zadanie:** duże (kilka nowych plików albo obszarów naraz) najpierw rozpisz na kroki i pokaż podział — to pierwszy przystanek. Po zadaniu lub kroku: testy → pole wyboru na `[x]` (tylko za całe zadanie) → **STOP**: wynik w 2–4 wierszach i czekaj na „dalej”.
 
 **Koniec etapu — zanim powiesz „gotowe”**
 
 1. Uruchom testy etapu i test podstawowy (§6.1).
-2. W planie: wiersz etapu w §7.1 (status i podsumowanie do dwóch zdań: co działa, wynik testów), „Aktywny etap” na następny, „Czeka na użytkownika”.
-3. Uruchom `node .claude/hooks/session-briefing.mjs --sprawdz` i popraw zgłoszone błędy.
-4. Zapytaj o zgodę i zrób commit `E#: opis` ze wszystkimi zmianami etapu.
-5. Podsumuj użytkownikowi w najwyżej sześciu wierszach: co działa · wyniki testów · co ma sprawdzić ręcznie · następny etap i zalecany dla niego model. Bez opisu przebiegu prac. Na koniec podaj w bloku kodu polecenie startowe z §8.2, do wklejenia w nowym oknie.
+2. Audyt (§6.4): agent `audytor-etapu`; ustalenia sprawdź, potwierdzone błędy popraw i powtórz testy.
+3. W planie: wiersz etapu w §7.1 (status i podsumowanie do dwóch zdań: co działa, wynik testów), „Aktywny etap” na następny, „Czeka na użytkownika”.
+4. Uruchom `node .claude/hooks/session-briefing.mjs --sprawdz` i popraw zgłoszone błędy.
+5. Zapytaj o zgodę i zrób commit `E#: opis` ze wszystkimi zmianami etapu.
+6. Podsumuj użytkownikowi w najwyżej sześciu wierszach: co działa · wyniki testów · co ma sprawdzić ręcznie · następny etap i zalecany dla niego model. Na koniec podaj w bloku kodu polecenie startowe z §8.2.
 
 Jeśli etap nie mieści się w jednej rozmowie, zakończ na odhaczonym zadaniu — następne okno podejmie od pierwszego nieodhaczonego.
 
@@ -187,6 +186,7 @@ live_creature/
 │   ├── config/
 │   │   └── app-config.js         # ustawienia aplikacji, limity, flagi
 │   ├── ui/
+│   │   ├── start-ui.js           # ekran startowy: utwórz pokój albo wpisz kod
 │   │   ├── host-ui.js            # panel hosta i jego kontrolki
 │   │   ├── guest-ui.js           # interfejs gościa
 │   │   ├── room-ui.js            # kod, link, QR
@@ -226,7 +226,8 @@ live_creature/
 ├── dev/
 │   └── sandbox.html              # próby silnika stworka bez sieci (E4-01)
 ├── tools/
-│   └── dev-server.mjs            # lokalny serwer statyczny, dostępny z telefonu (§3.5)
+│   ├── dev-server.mjs            # lokalny serwer statyczny, dostępny z telefonu (§3.5)
+│   └── browser-check.mjs         # test stron w Edge bez okna: konsola, przepełnienia, zrzuty (§3.5)
 └── tests/
     └── unit/                     # testy `node --test`, plik `nazwa.test.js` na moduł
 ```
@@ -267,6 +268,7 @@ Wymagania znane już teraz:
 - Zainstalowane: Node.js v24.18.0 i Git 2.55 (stan na 2026-12-09).
 - Uruchamianie aplikacji lokalnie: `node tools/dev-server.mjs` (port 8080, inny: `--port N`) — własny serwer na wbudowanych modułach Node, bez Live Server. Wypisuje adres dla komputera i adres `http://192.168.x.x:8080/` dla telefonu w tej samej sieci; nie serwuje plików z kropką (`.git`, `.claude`) i wyłącza pamięć podręczną. Telefon dosięgnie serwera tylko wtedy, gdy Zapora Windows przepuszcza Node w profilu sieci komputera. Serwer lokalny służy tylko do pracy w domowej sieci; znajomi łączą się przez internet z hostingu HTTPS (D-15, E3-07).
 - Testy jednostkowe: `node --test` w folderze projektu (D-16) — uruchamia wszystkie pliki `tests/unit/*.test.js`; bez `package.json` i bez zależności.
+- Test w przeglądarce: `node tools/browser-check.mjs` — Edge wbudowany w Windows, bez okna i bez instalacji. Sam startuje serwer na 127.0.0.1, otwiera start, hosta i gościa w rozmiarach telefonu (pion, poziom) i laptopa, zgłasza błędy konsoli, nieudane żądania i poziome przepełnienie. Wynik: PASS, FAIL (kod 1) albo BLOCKED (kod 2); zrzuty w `.cache/browser-check/shots/`. `--url https://…/` sprawdza wdrożenie, `--scenario plik.json` — własne kroki (format w nagłówku narzędzia). Emulacja nie zastępuje telefonu: dotyk, gesty i sieć sprawdza użytkownik (§6.3).
 - Kontrola planu i briefingu: `node .claude/hooks/session-briefing.mjs --sprawdz`.
 
 ## 4. Standardy techniczne
@@ -274,7 +276,7 @@ Wymagania znane już teraz:
 ### 4.1 Kod i moduły
 
 - Jeden moduł — jedna odpowiedzialność, w granicach z §3.3. Publiczne API modułu jest małe i jawne.
-- Bez efektów ubocznych przy imporcie: moduł nic nie robi, dopóki ktoś nie wywoła jego funkcji. Dostęp do DOM mają tylko `ui/`, `drawing/canvas.js`, `drawing/input.js` i renderer stworka.
+- Bez efektów ubocznych przy imporcie: moduł nic nie robi, dopóki ktoś nie wywoła jego funkcji. Dostęp do DOM mają tylko `ui/`, `drawing/canvas.js`, `drawing/input.js`, renderer stworka oraz `app.js` jako punkt wejścia (adres strony, kontener aplikacji, globalne błędy).
 - Logika bez DOM (model rysunku, protokół, parser, fizyka) ma testy jednostkowe w `tests/unit/`.
 - Konfiguracja w jednym miejscu: aplikacja w `config/app-config.js`, stworek w `creature/creature-config.js`. Żadnych liczb „z powietrza” rozsianych po kodzie.
 - Komentarze po polsku wyjaśniają powód decyzji i nieoczywiste algorytmy; nie powtarzają kodu. Identyfikatory i nazwy plików po angielsku.
@@ -346,12 +348,12 @@ Każdy etap ma dwa wiersze sterujące. **Model i moc** to zalecenie w postaci `m
 
 **Zadania**
 
-- [ ] **E1-01 Punkt wejścia** — `index.html`, `src/app.js`, `styles/base.css`. Strona jako moduł ES, tryb ciemny, układ mobile-first. *Gotowe, gdy:* startuje z serwera lokalnego bez błędów w konsoli.
-- [ ] **E1-02 Wybór roli** — `src/app.js`, `src/ui/`. Adres z `?room=KOD` otwiera widok gościa; bez parametru jest ekran startowy: „Utwórz pokój” albo wpisanie kodu. *Gotowe, gdy:* oba wejścia prowadzą do właściwego, na razie pustego widoku.
-- [ ] **E1-03 Widok hosta** — `src/ui/host-ui.js`, `styles/host.css`. Scena na całe okno, panel pokoju (miejsce na kod, link i QR), nieaktywny przycisk OŻYW.
-- [ ] **E1-04 Widok gościa** — `src/ui/guest-ui.js`, `styles/guest.css`. Kartka do rysowania i pasek statusu; nic nie wychodzi poza ekran telefonu.
-- [ ] **E1-05 Płótno** — `src/drawing/canvas.js`. Skalowanie do `devicePixelRatio`; zmiana rozmiaru okna i orientacji nie niszczy treści.
-- [ ] **E1-06 Stany** — `src/ui/status-ui.js`. Widoczne stany: start, oczekiwanie, łączenie, połączono, błąd — na razie przełączane atrapą.
+- [x] **E1-01 Punkt wejścia** — `index.html`, `src/app.js`, `styles/base.css`. Strona jako moduł ES, tryb ciemny, układ mobile-first. *Gotowe, gdy:* startuje z serwera lokalnego bez błędów w konsoli.
+- [x] **E1-02 Wybór roli** — `src/app.js`, `src/ui/`. Adres z `?room=KOD` otwiera widok gościa; bez parametru jest ekran startowy: „Utwórz pokój” albo wpisanie kodu. *Gotowe, gdy:* oba wejścia prowadzą do właściwego, na razie pustego widoku.
+- [x] **E1-03 Widok hosta** — `src/ui/host-ui.js`, `styles/host.css`. Scena na całe okno, panel pokoju (miejsce na kod, link i QR), nieaktywny przycisk OŻYW.
+- [x] **E1-04 Widok gościa** — `src/ui/guest-ui.js`, `styles/guest.css`. Kartka do rysowania i pasek statusu; nic nie wychodzi poza ekran telefonu.
+- [x] **E1-05 Płótno** — `src/drawing/canvas.js`. Skalowanie do `devicePixelRatio`; zmiana rozmiaru okna i orientacji nie niszczy treści.
+- [x] **E1-06 Stany** — `src/ui/status-ui.js`. Widoczne stany: start, oczekiwanie, łączenie, połączono, błąd — na razie przełączane atrapą.
 
 **Testy etapu:** start z serwera lokalnego; brak błędów w konsoli; interfejs mieści się na telefonie i na desktopie; płótno poprawnie reaguje na zmianę rozmiaru okna.
 
@@ -367,7 +369,7 @@ Każdy etap ma dwa wiersze sterujące. **Model i moc** to zalecenie w postaci `m
 
 **Zadania**
 
-- [ ] **E2-01 Model rysunku** — `src/drawing/strokes.js`, `tests/unit/strokes.test.js`. Kreski w logicznym układzie współrzędnych (D-14), opcjonalne pole `role` (D-03), bez zależności od DOM. *Gotowe, gdy:* kontrakt K-1 jest zapisany w §3.4, a testy mają wynik PASS.
+- [ ] **E2-01 Model rysunku** — `src/drawing/strokes.js`, `tests/unit/strokes.test.js`. Kreski w logicznym układzie współrzędnych (D-14), opcjonalne pole `role` (D-03), bez zależności od DOM. Ustal proporcje kartki (`APP_CONFIG.sheet.aspectRatio`, tymczasowo 3:4 — na telefonie w pionie zostawia dużo pustego miejsca). Model tworzy `app.js` i przekazuje widokowi gościa — w E3 czyta go też sieć. *Gotowe, gdy:* kontrakt K-1 jest zapisany w §3.4, a testy mają wynik PASS.
 - [ ] **E2-02 Wejście wskaźnika** — `src/drawing/input.js`. Pointer Events: początek, ruch, koniec i anulowanie kreski; `setPointerCapture`; wiele kolejnych kresek.
 - [ ] **E2-03 Blokada gestów** — style i `input.js`. `touch-action: none` tylko na kartce; brak zaznaczania tekstu, przewijania i odświeżania przeciągnięciem w dół — sprawdzone na telefonie, bez zakładania, że sam CSS wystarczy.
 - [ ] **E2-04 Wygładzanie** — `src/drawing/smoothing.js` i test jednostkowy. Interpolacja i próbkowanie punktów bez odczuwalnego opóźnienia.
@@ -387,11 +389,11 @@ Każdy etap ma dwa wiersze sterujące. **Model i moc** to zalecenie w postaci `m
 
 **Zadania**
 
-- [ ] **E3-01 Kod pokoju** — `src/network/room-code.js`, `tests/unit/room-code.test.js`. Generowanie i walidacja czteroznakowego kodu bez mylących znaków.
+- [ ] **E3-01 Kod pokoju** — `src/network/room-code.js`, `tests/unit/room-code.test.js` (już są: ujednolicanie kodu i adres `?room=`). Generowanie i walidacja czteroznakowego kodu bez mylących znaków; kod wklejony jako cały link też działa.
 - [ ] **E3-02 Protokół** — `src/network/protocol.js`, `tests/unit/protocol.test.js`. Wiadomości z typem i wersją, `guestId`, pełna migawka rysunku przy każdym połączeniu. *Gotowe, gdy:* kontrakt K-2 jest zapisany w §3.4, a testy mają wynik PASS.
-- [ ] **E3-03 PeerJS** — `src/network/peer-manager.js`, `src/network/network.js`. Uzgodnij z użytkownikiem źródło biblioteki (przypięta wersja z CDN albo kopia w repozytorium); konfigurację sygnalizacji i STUN zapisz w §3.1. Reszta aplikacji zna tylko API z `network.js`.
-- [ ] **E3-04 Dołączanie** — obsługa `?room=KOD`, walidacja i statusy; zachowanie dla błędnego kodu, zajętego pokoju i sieci blokującej P2P wpisz do tabeli w §1.2.
-- [ ] **E3-05 Udostępnianie pokoju** — `src/ui/room-ui.js`. Link, kopiowanie i QR; biblioteka QR w przypiętej wersji, źródło uzgodnione jak w E3-03.
+- [ ] **E3-03 PeerJS** — `src/network/peer-manager.js`, `src/network/network.js`. Uzgodnij z użytkownikiem źródło biblioteki (przypięta wersja z CDN albo kopia w repozytorium); konfigurację sygnalizacji i STUN zapisz w §3.1. Reszta aplikacji zna tylko API z `network.js`. Bibliotekę ładuj przez `import()` dopiero przy tworzeniu pokoju lub dołączaniu; błąd ładowania to stan `error`.
+- [ ] **E3-04 Dołączanie** — obsługa `?room=KOD`, walidacja i statusy (usuń atrapę `?demo` z E1-06); zachowanie dla błędnego kodu, zajętego pokoju i sieci blokującej P2P wpisz do tabeli w §1.2.
+- [ ] **E3-05 Udostępnianie pokoju** — `src/ui/room-ui.js`. Link, kopiowanie i QR; biblioteka QR przypięta, źródło jak w E3-03.
 - [ ] **E3-06 Rysunek na żywo** — `src/network/transport-queue.js`. Paczki punktów, kontrola częstotliwości, reakcja na przepełnienie bufora; host rysuje kreski gościa bez widocznego opóźnienia.
 - [ ] **E3-07 Odporność i wdrożenie testowe** — timeouty, rozłączenie, ponowne połączenie, odświeżenie strony, zamknięcie pokoju (uzupełnij tabelę w §1.2). Wdrożenie testowe na darmowy hosting z HTTPS: usługę wybiera użytkownik i sam je wykonuje albo wyraźnie zleca (D-15).
 - [ ] **E3-08 Testy sieciowe** — policz, w ilu sieciach P2P zawodzi, i zrewiduj D-11 przy warunku D-07; wynik trafia do podsumowania etapu.
@@ -508,7 +510,7 @@ Plan nie prowadzi dziennika testów. Wynik testów etapu trafia jednym zdaniem d
 
 ### 6.1 Test podstawowy po każdej zmianie
 
-Uruchamiaj punkty dostępne na danym etapie. Testy jednostkowe (`node --test`) uruchamiaj w całości po każdej zmianie logiki.
+Uruchamiaj punkty dostępne na danym etapie. Testy jednostkowe (`node --test`) uruchamiaj w całości po każdej zmianie logiki. T1–T2 na komputerze i w emulacji telefonu sprawdza `node tools/browser-check.mjs` (§3.5) — to nie zastępuje prawdziwego telefonu.
 
 | Nr | Sprawdzenie | Od etapu |
 |---|---|---|
@@ -548,6 +550,16 @@ iOS/Safari: NOT RUN — brak urządzenia (D-08).
 - Sieci: domowe Wi-Fi oraz transmisja danych w telefonie (wymaga wdrożenia z E3-07).
 - Testy na telefonie i w sieci komórkowej wykonuje użytkownik. Asystent przygotowuje listę kroków i nie wpisuje PASS za test, którego nie widział.
 
+### 6.4 Audyt etapu
+
+Na koniec każdego etapu, po testach i przed commitem — żeby błędy i ryzyka wyszły, zanim na kodzie powstaną następne etapy. Wynik trafia do rozmowy, nie do osobnego dokumentu.
+
+1. Audyt robi niezależny recenzent: agent `audytor-etapu` (`.claude/agents/`), który ma tylko narzędzia do czytania. Gdy nie ma go na liście agentów, użyj agenta ogólnego z poleceniem „przeczytaj §6.4 planu i zrób audyt, niczego nie zmieniając”.
+2. Polecenie dla recenzenta podaje zakres — pliki zmienione w etapie (`git status`, `git diff --stat`) i numery dwóch następnych etapów — ale nie wnioski autora kodu.
+3. Kryteria: granice modułów (§3.3), standardy (§4), kontrakty (§3.4); czy kod uniesie zadania następnych etapów; dane z adresu i z sieci (XSS, walidacja); cykl życia (sprzątanie nasłuchiwaczy, obserwatorów, pętli); telefon (wysokość ekranu, dotyk, przepełnienia); testy logiki bez DOM; martwy kod i komentarze niezgodne z kodem.
+4. Odpowiedź: najwyżej 15 ustaleń od najpoważniejszego — waga (BŁĄD: błąd lub naruszenie zasad teraz · RYZYKO: kłopot w następnych etapach · DROBIAZG), plik:linia, konkretny scenariusz porażki, mała poprawka; niepewne oznaczone wprost; na końcu kilka wierszy „sprawdzone i poprawne”.
+5. Asystent sprawdza każde ustalenie w kodzie (błąd odtwarza, jeśli się da), poprawia BŁĘDY i tanie RYZYKA, powtarza testy etapu, a ryzyko należące do przyszłego zadania dopisuje jednym zdaniem do tego zadania. Większa przebudowa nie wchodzi „przy okazji” (zasada 7) — trafia do użytkownika jako propozycja.
+
 ## 7. Stan projektu
 
 ### 7.1 Status etapów
@@ -557,7 +569,7 @@ Jedyna pamięć o zakończonych etapach: status i podsumowanie do dwóch zdań (
 | Etap | Status | Podsumowanie |
 |---|---|---|
 | 0. Fundament projektu | DONE | Repozytorium (LF, `.gitignore`); `tools/dev-server.mjs` działa przez localhost i adres LAN, `node --test` 4/4 PASS. Dostęp z telefonu: BLOCKED przez Zaporę Windows (§7.2). |
-| 1. Szkielet aplikacji i interfejs | TODO | |
+| 1. Szkielet aplikacji i interfejs | DONE | Start, widoki hosta i gościa, ostre płótno i stany (atrapa `?demo`) działają; po audycie architektury `node --test` 15/15, Edge na komputerze i w emulacji telefonu PASS, bez błędów konsoli. Prawdziwy telefon: NOT RUN (zapora, §7.2). |
 | 2. Rysowanie lokalne | TODO | |
 | 3. Połączenie host–gość | TODO | |
 | 4. Pierwsze ożywienie stworka | TODO | |
@@ -574,7 +586,7 @@ Tylko problemy otwarte. Rozwiązany problem usuwa się z tabeli.
 
 | Problem | Priorytet | Jak odtworzyć |
 |---|---|---|
-| Telefon nie otwiera serwera lokalnego: sieć komputera ma profil Publiczny, Zapora Windows nie przepuszcza Node. Naprawa (użytkownik): profil Prywatny i „Zezwól” dla Node.js w sieciach prywatnych | wysoki — blokuje testy telefonu od etapu 1 | `node tools/dev-server.mjs`, na telefonie w tej samej sieci adres „Telefon (Wi-Fi)” z konsoli |
+| Telefon nie otwiera serwera lokalnego: sieć komputera ma profil Publiczny, Zapora Windows nie przepuszcza Node. Naprawa (użytkownik): profil Prywatny i „Zezwól” dla Node.js w sieciach prywatnych | wysoki — blokuje testy telefonu etapów 1–2 | `node tools/dev-server.mjs`, na telefonie w tej samej sieci adres „Telefon (Wi-Fi)” z konsoli |
 
 ### 7.3 Ryzyka
 
@@ -609,7 +621,7 @@ Instrukcja dla użytkownika. Asystent zagląda tutaj tylko wtedy, gdy mechanizm 
 
 1. Jedno okno rozmowy realizuje jeden etap. Przy starcie okna w tym folderze — także po `/clear`, po wznowieniu i po kompaktowaniu — Claude Code uruchamia hook `SessionStart` zapisany w `.claude/settings.json`.
 2. Hook woła `node .claude/hooks/session-briefing.mjs`. Skrypt czyta ten plik i składa briefing: sekcję 0, sekcję aktywnego etapu i mapę numerów wierszy. Sam dolicza postęp etapu, pierwsze niezrobione zadanie, zalecany model i moc oraz podsumowanie poprzedniego etapu.
-3. Każde okno dostaje więc te same zasady i ten sam przebieg pracy; różni się tylko etapem. Pracę zaczyna zwykły tekst wklejany przez użytkownika (§8.2) — celowo nie polecenie ze slashem, bo panel VS Code nie pokazał polecenia projektu. Skilli ani innych hooków projekt nie ma i nie potrzebuje: drugi opis „jak pracować” byłby drugim źródłem prawdy.
+3. Każde okno dostaje więc te same zasady i ten sam przebieg pracy; różni się tylko etapem. Pracę zaczyna zwykły tekst wklejany przez użytkownika (§8.2) — celowo nie polecenie ze slashem, bo panel VS Code nie pokazał polecenia projektu. Skilli ani innych hooków projekt nie ma i nie potrzebuje: drugi opis „jak pracować” byłby drugim źródłem prawdy. Jedyny dodatek to agent `audytor-etapu` (`.claude/agents/`) do audytu na koniec etapu: ma tylko narzędzia do czytania, a zakres i kryteria bierze z §6.4.
 4. Hook nie przełącza modelu sam — hook startowy nie ma takiej możliwości. Pokazuje zalecenie na starcie okna i zgłasza, gdy okno działa na innym modelu. Model zmienia się poleceniem `/model`, moc poleceniem `/effort`; mocy hook nie widzi, więc jej nie sprawdza.
 5. Claude Code przyjmuje z hooka najwyżej 10 000 znaków, dlatego skrypt pilnuje rozmiaru, a resztę planu asystent doczytuje punktowo.
 
@@ -625,6 +637,8 @@ START ETAPU — Live Creature. Wykonaj listę „Start” z sekcji 0.3 briefingu
 
 - Polecenie działa niezależnie od tego, czy hook wczytał briefing: w razie potrzeby asystent wczytuje go skryptem.
 - Asystent zaczyna odpowiedź od wiersza stanu (numer i nazwa etapu, postęp, pierwsze zadanie, zalecany model i moc, źródło briefingu), więc od razu widać, co startuje. Przy innym modelu niż zalecany pyta, czy kontynuować — wtedy przełącz model i potwierdź.
+- Po każdym zadaniu (albo kroku dużego zadania) asystent się zatrzymuje i podaje wynik. „dalej” zaczyna następne — także przyjmuje zaproponowany podział zadania na kroki; zmiany podziału napisz zwykłym tekstem.
+- Na koniec etapu asystent robi audyt (§6.4), poprawia potwierdzone błędy i dopiero wtedy pyta o commit.
 - Etap przerwany w połowie: nowe okno i to samo polecenie — odhaczone zadania mówią, gdzie stanęła praca.
 - Inny etap niż aktywny: dopisz numer zaraz po słowach „START ETAPU”, np. „START ETAPU 3 — Live Creature. …”; asystent najpierw zapyta, czy na pewno zmienić kolejność.
 - Wynik testu ręcznego: „testy etapu 2 przeszły na telefonie”.
@@ -641,6 +655,7 @@ W trakcie pracy zmieniają się tylko pola wyboru zadań, „Stan bieżący” i
 | `plan_pracy_live_creature.md` | treść briefingu: sekcja 0 między znacznikami `BRIEFING:START` i `BRIEFING:END` oraz sekcje `### Etap N` |
 | `.claude/settings.json` | rejestruje hook `SessionStart` |
 | `.claude/hooks/session-briefing.mjs` | składa briefing, pilnuje limitu, sprawdza spójność i zwięzłość planu |
+| `.claude/agents/audytor-etapu.md` | agent audytu na koniec etapu: tylko odczyt, kryteria w §6.4 |
 | `CLAUDE.md` | awaryjny wskaźnik: gdy hook nie zadziała, każe przeczytać sekcję 0 i powiedzieć o tym użytkownikowi |
 
 - Podgląd tego, co dostaje okno rozmowy: `node .claude/hooks/session-briefing.mjs --podglad` (dla innego etapu dodaj `--etap 3`).

@@ -1,0 +1,136 @@
+/* Układ aplikacji: kontener, ekran startowy i (na końcu) tymczasowa atrapa stanów.
+   Widoki hosta i gościa mają własne pliki (host.css, guest.css). */
+
+/* Kontener aplikacji: wysokość widocznej części ekranu; dvh uwzględnia chowany pasek adresu na telefonie */
+.app {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.app__loading,
+.app__fallback {
+  margin: auto;
+  padding: var(--space-5);
+  color: var(--text-dim);
+  text-align: center;
+}
+
+/* Ekran startowy */
+.start {
+  width: 100%;
+  max-width: 400px;
+  margin: auto;
+  padding: calc(var(--space-6) + var(--safe-top)) calc(var(--space-5) + var(--safe-right))
+    calc(var(--space-6) + var(--safe-bottom)) calc(var(--space-5) + var(--safe-left));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.start__header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+  text-align: center;
+}
+
+.start__icon {
+  width: 72px;
+  height: 72px;
+  color: var(--accent);
+  /* Delikatne „oddychanie” zapowiada, że stworki tu żyją */
+  animation: start-breathe 3.2s ease-in-out infinite;
+  transform-origin: 50% 85%;
+}
+
+@keyframes start-breathe {
+  50% {
+    transform: scale(1.06, 0.95);
+  }
+}
+
+.start__title {
+  font: 700 2.25rem/1.1 var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+.start__tagline {
+  max-width: 30ch;
+  color: var(--text-dim);
+}
+
+.start__block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.start__note,
+.start__hint {
+  font-size: 0.875rem;
+  color: var(--text-dim);
+}
+
+.start__hint {
+  min-height: 1.5em; /* rezerwuje miejsce, żeby komunikat nie przesuwał układu */
+  color: var(--state-waiting);
+}
+
+.start__divider {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--text-dim);
+  font-size: 0.875rem;
+}
+
+.start__divider::before,
+.start__divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+.start__label {
+  font-weight: 600;
+}
+
+.start__row {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.start__code {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 1.125rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+.start__code::placeholder {
+  letter-spacing: 0.2em;
+}
+
+/* Atrapa stanów (?demo, E1-06) — do usunięcia razem z createStatusDemo w E3-04 */
+.status-demo {
+  position: fixed;
+  z-index: 10;
+  right: calc(var(--space-3) + var(--safe-right));
+  bottom: calc(var(--space-3) + var(--safe-bottom));
+  max-width: calc(100% - 2 * var(--space-3));
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border: 1px dashed var(--state-waiting);
+  border-radius: var(--radius-small);
+  background: color-mix(in srgb, var(--bg) 90%, transparent);
+}

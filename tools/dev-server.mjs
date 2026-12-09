@@ -4,6 +4,7 @@
 
 import { createServer } from 'node:http';
 import { createReadStream } from 'node:fs';
+import { pipeline } from 'node:stream';
 import { stat } from 'node:fs/promises';
 import { networkInterfaces } from 'node:os';
 import { extname, join, resolve, sep } from 'node:path';
@@ -106,7 +107,11 @@ async function handleRequest(req, res) {
     res.end();
     return;
   }
-  createReadStream(filePath).pipe(res);
+  // pipeline zamyka plik, gdy klient przerwie pobieranie, i nie pozwala, by błąd odczytu
+  // (plik zniknął między stat a open, blokada antywirusa) wyłączył cały serwer.
+  pipeline(createReadStream(filePath), res, (err) => {
+    if (err && err.code !== 'ERR_STREAM_PREMATURE_CLOSE') console.error('Błąd odczytu pliku:', err.message);
+  });
 }
 
 function readPort(argv) {
@@ -115,7 +120,13 @@ function readPort(argv) {
   return Number.isInteger(value) && value > 0 && value < 65536 ? value : DEFAULT_PORT;
 }
 
-export function startServer(port) {
+/**
+ * @param {number} port — 0 wybiera wolny port (adres podaje server.address().port)
+ * @param {{ host?: string, quiet?: boolean }} [options]
+ *   host — domyślnie 0.0.0.0, żeby serwer był osiągalny z telefonu w tej samej sieci;
+ *   127.0.0.1 dla testów automatycznych (bez pytania Zapory Windows). quiet — bez komunikatów startowych.
+ */
+export function startServer(port, { host = '0.0.0.0', quiet = false } = {}) {
   const server = createServer((req, res) => {
     handleRequest(req, res).catch((err) => {
       console.error('Błąd serwera:', err.message);
@@ -133,12 +144,15 @@ export function startServer(port) {
     process.exitCode = 1;
   });
 
-  // 0.0.0.0 zamiast localhost, żeby serwer był osiągalny z telefonu w tej samej sieci.
-  server.listen(port, '0.0.0.0', () => {
+  server.listen(port, host, () => {
+    if (quiet) return;
+    const actualPort = server.address().port;
     console.log(`Live Creature — serwer deweloperski (folder: ${PROJECT_ROOT})`);
-    console.log(`  Ten komputer:  http://localhost:${port}/`);
-    for (const address of lanAddresses()) {
-      console.log(`  Telefon (Wi-Fi): http://${address}:${port}/`);
+    console.log(`  Ten komputer:  http://localhost:${actualPort}/`);
+    if (host === '0.0.0.0') {
+      for (const address of lanAddresses()) {
+        console.log(`  Telefon (Wi-Fi): http://${address}:${actualPort}/`);
+      }
     }
     console.log('Zatrzymanie: Ctrl+C');
   });
@@ -146,6 +160,11 @@ export function startServer(port) {
 }
 
 // Bez efektów ubocznych przy imporcie (§4.1): serwer startuje tylko przy uruchomieniu pliku wprost.
-if (import.meta.main) {
+// import.meta.main istnieje od Node 24.2; na starszym porównujemy ścieżkę uruchomionego skryptu.
+const isMain =
+  import.meta.main ??
+  (process.argv[1] !== undefined &&
+    resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase());
+if (isMain) {
   startServer(readPort(process.argv.slice(2)));
 }

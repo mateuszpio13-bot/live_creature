@@ -1,0 +1,442 @@
+// Test strony w prawdziwej przeglądarce bez okna: Edge (wbudowany w Windows) sterowany protokołem
+// DevTools z samego Node — bez instalowania czegokolwiek (D-07, D-09). Zbiera błędy konsoli, wyjątki
+// i nieudane żądania, wykrywa poziome przepełnienie strony i robi zrzuty ekranu w rozmiarach telefonu
+// i komputera. Emulacja nie zastępuje prawdziwego telefonu (§6.3): nie odda dotyku, gestów ani sieci.
+//
+// Użycie (z folderu projektu):
+//   node tools/browser-check.mjs                        strony domyślne na serwerze lokalnym (startuje go sam)
+//   node tools/browser-check.mjs --url https://…/       te same strony pod innym adresem folderu aplikacji
+//   node tools/browser-check.mjs --scenario plik.json   własne kroki (format niżej)
+//   --browser ścieżka                                   inna przeglądarka z rodziny Chromium
+// Zrzuty (tylko z ostatniego przebiegu) i profil przeglądarki: .cache/browser-check/, poza repozytorium.
+// Wynik i kod wyjścia: PASS 0 · FAIL 1 (wykryto problem) · BLOCKED 2 (test się nie odbył).
+//
+// Scenariusz (JSON): { "block": ["*wzorzec*"], "steps": [ { "label": "…", "viewport": {…}, "goto": "./?room=TEST",
+//   "wait": 300, "eval": "wyrażenie JS", "checkOverflow": true, "shot": "nazwa" } ] }
+// Kolejność w kroku: viewport → goto → wait → eval → kontrola przepełnienia → zrzut.
+// viewport: { "width": 412, "height": 915, "dpr": 2.625, "mobile": true } albo nazwa z VIEWPORTS.
+// "goto" jest względne wobec adresu aplikacji; "block" blokuje pasujące adresy (test braku pliku lub biblioteki).
+
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { startServer } from './dev-server.mjs';
+
+const PROJECT_ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
+const WORK_DIR = join(PROJECT_ROOT, '.cache', 'browser-check');
+const PROFILE_DIR = join(WORK_DIR, 'profile');
+const PORT_FILE = join(PROFILE_DIR, 'DevToolsActivePort');
+const SHOTS_DIR = join(WORK_DIR, 'shots');
+
+const BROWSER_CANDIDATES = [
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+];
+const FLAGS = ['--url', '--scenario', '--browser'];
+const START_TIMEOUT_MS = 15_000;
+const CLOSE_TIMEOUT_MS = 5_000;
+const COMMAND_TIMEOUT_MS = 15_000;
+const LOAD_TIMEOUT_MS = 10_000;
+const POLL_MS = 100;
+const DEFAULT_WAIT_MS = 300;
+const AFTER_EVAL_MS = 150; // czas na odmalowanie po kliknięciu wykonanym w eval
+const EXIT_FAIL = 1;
+const EXIT_BLOCKED = 2;
+
+// Rozmiary z testów etapu 1: typowy Android w pionie i poziomie oraz laptop.
+const VIEWPORTS = Object.freeze({
+  phone: { width: 412, height: 915, dpr: 2.625, mobile: true },
+  'phone-landscape': { width: 915, height: 412, dpr: 2.625, mobile: true },
+  desktop: { width: 1366, height: 768, dpr: 1, mobile: false },
+});
+
+// Strony domyślne. Host nie ma własnego adresu, więc jego widok otwiera kliknięcie na ekranie
+// startowym — gdy zmieni się ten ekran, popraw tu selektor.
+const DEFAULT_PAGES = [
+  { name: 'start', path: './' },
+  { name: 'host', path: './', action: "document.querySelector('.start__create').click()" },
+  { name: 'guest', path: './?room=TEST' },
+];
+
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+// Sprawdza warunek co POLL_MS aż do skutku albo limitu czasu; zwraca, czy się doczekał.
+async function waitFor(check, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    if (await check()) return true;
+    if (Date.now() >= deadline) return false;
+    await sleep(POLL_MS);
+  }
+}
+
+function parseArgs(argv) {
+  const args = {};
+  for (let index = 0; index < argv.length; index += 2) {
+    const [flag, value] = [argv[index], argv[index + 1]];
+    if (!FLAGS.includes(flag)) throw new Error(`nieznany argument „${flag}” (dostępne: ${FLAGS.join(', ')})`);
+    if (value === undefined || value.startsWith('--')) throw new Error(`po ${flag} brakuje wartości`);
+    args[flag.slice(2)] = value;
+  }
+  return args;
+}
+
+function defaultScenario() {
+  const steps = [];
+  for (const page of DEFAULT_PAGES) {
+    for (const viewport of Object.keys(VIEWPORTS)) {
+      steps.push({
+        label: `${page.name} @ ${viewport}`,
+        viewport,
+        goto: page.path,
+        eval: page.action,
+        checkOverflow: true,
+        shot: `${page.name}-${viewport}`,
+      });
+    }
+  }
+  return { steps };
+}
+
+function loadScenario(path) {
+  if (!path) return defaultScenario();
+  const scenario = JSON.parse(readFileSync(path, 'utf8'));
+  if (!Array.isArray(scenario.steps)) throw new Error(`scenariusz ${path} nie ma listy „steps”`);
+  return scenario;
+}
+
+// Adres folderu aplikacji musi kończyć się ukośnikiem — inaczej „./?room=…” wskazałoby folder wyżej.
+function appUrl(raw) {
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error(`niepoprawny adres --url: ${raw}`);
+  }
+  if (!url.pathname.endsWith('/')) url.pathname += '/';
+  return url.href;
+}
+
+function findBrowser(override) {
+  const path = override ?? BROWSER_CANDIDATES.find((candidate) => existsSync(candidate));
+  if (!path || !existsSync(path)) {
+    throw new Error('nie znaleziono Edge ani Chrome — podaj ścieżkę: --browser "C:/…/msedge.exe"');
+  }
+  return path;
+}
+
+// Plik zapisuje przeglądarka: w pierwszym wierszu port, w drugim ścieżka celu — bez drugiego wiersza
+// plik nie jest jeszcze kompletny.
+function readPortFile() {
+  try {
+    const [port, path] = readFileSync(PORT_FILE, 'utf8').split(/\r?\n/);
+    return path && Number(port) > 0 ? Number(port) : null;
+  } catch {
+    return null; // pliku jeszcze nie ma albo przeglądarka właśnie go zapisuje
+  }
+}
+
+async function devtoolsVersion(port) {
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(2_000) });
+    return response.ok ? await response.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+// Port protokołu DevTools wybiera sama przeglądarka (0) i zapisuje go w pliku profilu — dzięki temu
+// dwa testy czy inny program na stałym porcie niczego nie blokują. Na Windows msedge.exe potrafi
+// przekazać start innemu procesowi i zakończyć się kodem 0, więc o starcie świadczy tylko ten plik.
+async function launchBrowser(browserPath) {
+  mkdirSync(PROFILE_DIR, { recursive: true });
+  // Przeglądarka zostawiona przez przerwany test trzyma profil: nowa oddałaby jej start i od razu
+  // się zakończyła. Najpierw więc ją zamykamy.
+  const stalePort = readPortFile();
+  if (stalePort) await closeBrowser(stalePort);
+  rmSync(PORT_FILE, { force: true });
+
+  const child = spawn(
+    browserPath,
+    [
+      '--headless=new',
+      '--remote-debugging-port=0',
+      `--user-data-dir=${PROFILE_DIR}`,
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--disable-extensions',
+      '--hide-scrollbars',
+      '--mute-audio',
+      'about:blank',
+    ],
+    { stdio: 'ignore' },
+  );
+  child.unref(); // Node nie czeka na przeglądarkę; zamyka ją closeBrowser
+  let failure = null;
+  child.once('error', (error) => {
+    failure = error.message;
+  });
+  child.once('exit', (code) => {
+    if (code) failure = `kod wyjścia ${code}`;
+  });
+
+  let port = null;
+  const started = await waitFor(() => failure !== null || (port = readPortFile()) !== null, START_TIMEOUT_MS);
+  if (port) return { child, port };
+  if (child.exitCode === null) child.kill();
+  throw new Error(`przeglądarka nie wystartowała (${started ? failure : `brak odpowiedzi w ${START_TIMEOUT_MS / 1000} s`})`);
+}
+
+// Zamyka przeglądarkę protokołem — razem z jej procesami pomocniczymi — i czeka, aż przestanie
+// odpowiadać. Proces z spawn() nie musi nią być (launchBrowser), dlatego w ostateczności zabija
+// właściwy proces po PID-zie, który podaje sama przeglądarka.
+async function closeBrowser(port, child = null) {
+  const version = await devtoolsVersion(port);
+  if (version) {
+    let browser = null;
+    let pid = null;
+    try {
+      browser = await connect(version.webSocketDebuggerUrl);
+      const { processInfo } = await browser.send('SystemInfo.getProcessInfo');
+      pid = processInfo.find((info) => info.type === 'browser')?.id ?? null;
+    } catch {
+      // PID jest tylko zapasowy; bez niego zostaje zamknięcie protokołem
+    }
+    await browser?.send('Browser.close').catch(() => {}); // połączenie znika czasem przed odpowiedzią
+    browser?.close();
+    const closed = await waitFor(async () => (await devtoolsVersion(port)) === null, CLOSE_TIMEOUT_MS);
+    if (!closed && pid) {
+      try {
+        process.kill(pid);
+        console.warn('  Przeglądarka nie zamknęła się sama — zakończona siłą.');
+      } catch {
+        // zdążyła się zamknąć
+      }
+    }
+  }
+  if (child && child.exitCode === null && child.signalCode === null) child.kill();
+}
+
+// Minimalny klient protokołu DevTools: polecenie kończy się wynikiem albo błędem — także przy braku
+// odpowiedzi i zerwanym połączeniu, więc test nigdy nie wisi.
+async function connect(wsUrl) {
+  const ws = new WebSocket(wsUrl);
+  await new Promise((done, fail) => {
+    ws.addEventListener('open', done, { once: true });
+    ws.addEventListener('error', () => fail(new Error(`brak połączenia z ${wsUrl}`)), { once: true });
+  });
+  let nextId = 0;
+  const pending = new Map();
+  const listeners = new Set();
+  ws.addEventListener('message', (event) => {
+    const message = JSON.parse(event.data);
+    if (message.id === undefined) {
+      for (const listener of listeners) listener(message);
+      return;
+    }
+    const call = pending.get(message.id);
+    if (!call) return;
+    pending.delete(message.id);
+    clearTimeout(call.timer);
+    if (message.error) call.fail(new Error(`${call.method}: ${message.error.message}`));
+    else call.done(message.result);
+  });
+  ws.addEventListener('close', () => {
+    for (const call of pending.values()) {
+      clearTimeout(call.timer);
+      call.fail(new Error(`${call.method}: połączenie z przeglądarką zamknięte`));
+    }
+    pending.clear();
+  });
+  return {
+    send(method, params = {}) {
+      if (ws.readyState !== WebSocket.OPEN) {
+        return Promise.reject(new Error(`${method}: połączenie z przeglądarką zamknięte`));
+      }
+      const id = ++nextId;
+      return new Promise((done, fail) => {
+        const timer = setTimeout(() => {
+          pending.delete(id);
+          fail(new Error(`${method}: brak odpowiedzi w ${COMMAND_TIMEOUT_MS / 1000} s`));
+        }, COMMAND_TIMEOUT_MS);
+        pending.set(id, { method, timer, done, fail });
+        ws.send(JSON.stringify({ id, method, params }));
+      });
+    },
+    onEvent: (listener) => listeners.add(listener),
+    close: () => ws.close(),
+  };
+}
+
+async function pageTarget(port) {
+  let page;
+  const found = await waitFor(async () => {
+    const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+    page = targets.find((target) => target.type === 'page');
+    return page !== undefined;
+  }, START_TIMEOUT_MS);
+  if (!found) throw new Error('przeglądarka nie udostępniła karty');
+  return page;
+}
+
+function describeArg(arg) {
+  return arg.value ?? arg.description ?? arg.type;
+}
+
+async function runScenario(cdp, scenario, baseUrl) {
+  const problems = [];
+  const results = [];
+  const requestUrls = new Map(); // zdarzenie nieudanego żądania nie podaje adresu, tylko jego numer
+  let label = 'start';
+  let loaded = false;
+
+  cdp.onEvent(({ method, params }) => {
+    switch (method) {
+      case 'Runtime.consoleAPICalled':
+        if (['error', 'warning', 'assert'].includes(params.type)) {
+          problems.push(`[${label}] console.${params.type}: ${params.args.map(describeArg).join(' ')}`);
+        }
+        break;
+      case 'Runtime.exceptionThrown':
+        problems.push(`[${label}] wyjątek: ${params.exceptionDetails.exception?.description ?? params.exceptionDetails.text}`);
+        break;
+      case 'Log.entryAdded':
+        // Błędy sieci zgłasza już Network.* — tu tylko reszta (np. ostrzeżenia przeglądarki).
+        if (params.entry.source !== 'network' && ['error', 'warning'].includes(params.entry.level)) {
+          problems.push(`[${label}] przeglądarka (${params.entry.source}): ${params.entry.text}`);
+        }
+        break;
+      case 'Network.requestWillBeSent':
+        requestUrls.set(params.requestId, params.request.url);
+        break;
+      case 'Network.responseReceived':
+        if (params.response.status >= 400) problems.push(`[${label}] HTTP ${params.response.status}: ${params.response.url}`);
+        break;
+      case 'Network.loadingFailed': {
+        if (params.canceled) break;
+        const reason = [params.errorText, params.blockedReason && `zablokowane: ${params.blockedReason}`].filter(Boolean).join(', ');
+        problems.push(`[${label}] nieudane żądanie (${params.type}) ${requestUrls.get(params.requestId) ?? '?'}: ${reason || 'bez opisu'}`);
+        break;
+      }
+      case 'Page.loadEventFired':
+        loaded = true;
+        break;
+    }
+  });
+
+  for (const domain of ['Runtime', 'Log', 'Page', 'Network']) await cdp.send(`${domain}.enable`);
+  await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
+  if (scenario.block?.length) await cdp.send('Network.setBlockedURLs', { urls: scenario.block });
+
+  const evaluate = async (expression) => {
+    const { result, exceptionDetails } = await cdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+    return result.value;
+  };
+
+  for (const [index, step] of scenario.steps.entries()) {
+    label = step.label ?? step.shot ?? `krok ${index + 1}`;
+    const problemsBefore = problems.length;
+    if (step.viewport) {
+      const viewport = typeof step.viewport === 'string' ? VIEWPORTS[step.viewport] : step.viewport;
+      if (!viewport) throw new Error(`nieznany rozmiar „${step.viewport}”`);
+      const landscape = viewport.width > viewport.height;
+      await cdp.send('Emulation.setDeviceMetricsOverride', {
+        width: viewport.width,
+        height: viewport.height,
+        deviceScaleFactor: viewport.dpr ?? 1,
+        mobile: Boolean(viewport.mobile),
+        screenOrientation: { type: landscape ? 'landscapePrimary' : 'portraitPrimary', angle: landscape ? 90 : 0 },
+      });
+      // Przeglądarka przyjmuje 1–16 punktów dotyku, więc przy wyłączaniu liczby nie podajemy.
+      await cdp.send('Emulation.setTouchEmulationEnabled', viewport.mobile ? { enabled: true, maxTouchPoints: 5 } : { enabled: false });
+    }
+    if (step.goto) {
+      loaded = false;
+      await cdp.send('Page.navigate', { url: new URL(step.goto, baseUrl).href });
+      if (!(await waitFor(() => loaded, LOAD_TIMEOUT_MS))) problems.push(`[${label}] strona nie załadowała się w ${LOAD_TIMEOUT_MS} ms`);
+    }
+    await sleep(step.wait ?? DEFAULT_WAIT_MS);
+    if (step.eval) {
+      try {
+        const value = await evaluate(step.eval);
+        if (value !== undefined) results.push(`[${label}] ${typeof value === 'string' ? value : JSON.stringify(value)}`);
+      } catch (error) {
+        problems.push(`[${label}] błąd w eval: ${error.message.split('\n')[0]}`);
+      }
+      await sleep(AFTER_EVAL_MS);
+    }
+    if (step.checkOverflow) {
+      const overflow = await evaluate(
+        '(() => { const w = document.documentElement.scrollWidth; return w > innerWidth ? `${w} px przy oknie ${innerWidth} px` : ""; })()',
+      );
+      if (overflow) problems.push(`[${label}] strona szersza niż ekran: ${overflow}`);
+    }
+    if (step.shot) {
+      const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' });
+      writeFileSync(join(SHOTS_DIR, `${String(step.shot).replace(/[^\w-]/g, '_')}.png`), Buffer.from(data, 'base64'));
+    }
+    const fresh = problems.length - problemsBefore;
+    console.log(`  ${label} — ${fresh ? `PROBLEMY: ${fresh}` : 'OK'}`);
+  }
+  return { problems, results };
+}
+
+async function main() {
+  const args = parseArgs(process.argv.slice(2));
+  const scenario = loadScenario(args.scenario);
+  const browserPath = findBrowser(args.browser);
+  rmSync(SHOTS_DIR, { recursive: true, force: true }); // w folderze tylko zrzuty tego przebiegu
+  mkdirSync(SHOTS_DIR, { recursive: true });
+
+  let server = null;
+  let browser = null;
+  try {
+    let baseUrl;
+    if (args.url) {
+      baseUrl = appUrl(args.url);
+    } else {
+      // Bez --url: własny serwer tylko dla tego komputera (127.0.0.1), na wolnym porcie.
+      server = startServer(0, { host: '127.0.0.1', quiet: true });
+      await new Promise((done, fail) => {
+        server.once('listening', done);
+        server.once('error', fail);
+      });
+      baseUrl = `http://127.0.0.1:${server.address().port}/`;
+    }
+    console.log(`Live Creature — test w przeglądarce (${basename(browserPath)}, ${baseUrl})`);
+    browser = await launchBrowser(browserPath);
+    const cdp = await connect((await pageTarget(browser.port)).webSocketDebuggerUrl);
+    try {
+      return await runScenario(cdp, scenario, baseUrl);
+    } finally {
+      cdp.close();
+    }
+  } finally {
+    if (browser) await closeBrowser(browser.port, browser.child);
+    server?.closeAllConnections();
+    server?.close();
+  }
+}
+
+function report({ problems, results }) {
+  if (results.length) {
+    console.log('Wyniki eval:');
+    results.forEach((line) => console.log(`  ${line}`));
+  }
+  console.log(`Zrzuty ekranu: ${relative(PROJECT_ROOT, SHOTS_DIR).replaceAll('\\', '/')}/`);
+  if (problems.length) {
+    console.log(`WYNIK: FAIL — problemy: ${problems.length}`);
+    problems.forEach((problem) => console.log(`  ${problem}`));
+    process.exitCode = EXIT_FAIL;
+  } else {
+    console.log('WYNIK: PASS — bez błędów konsoli, nieudanych żądań i przepełnień.');
+  }
+}
+
+main().then(report, (error) => {
+  console.error(`WYNIK: BLOCKED — test się nie odbył: ${error.message}`);
+  process.exitCode = EXIT_BLOCKED;
+});

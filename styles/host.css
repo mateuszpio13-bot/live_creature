@@ -1,0 +1,173 @@
+/* Widok hosta: scena na całe okno, panel pokoju i OŻYW unoszą się nad nią. */
+
+.host {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+
+.host__scene {
+  position: absolute;
+  inset: 0;
+  /* Delikatna siatka kropek: scena wygląda jak przygotowana scena, zanim pojawi się stworek */
+  background:
+    radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--accent) 6%, transparent), transparent 60%),
+    radial-gradient(circle, var(--surface-raised) 1px, transparent 1.6px) 0 0 / 28px 28px,
+    var(--bg);
+}
+
+.host__panel {
+  position: absolute;
+  top: calc(var(--space-4) + var(--safe-top));
+  left: calc(var(--space-4) + var(--safe-left));
+  width: 320px;
+  max-height: calc(100% - 2 * var(--space-4) - var(--safe-top) - var(--safe-bottom));
+  overflow: auto;
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+}
+
+.host__panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.host__title {
+  flex: none;
+  font: 700 1.125rem/1.2 var(--font-display);
+  letter-spacing: -0.01em;
+}
+
+.host__title:focus {
+  outline: none; /* fokus trafia tu programowo po utworzeniu pokoju — dla czytnika, nie dla oka */
+}
+
+.host__status {
+  min-width: 0; /* długi opis stanu kurczy się z wielokropkiem zamiast wypychać tytuł */
+}
+
+/* Panel pokoju (room-ui.js) */
+.room {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.room__main {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.room__code-block {
+  flex: 1;
+  min-width: 0;
+}
+
+.room__label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.room__code {
+  font: 700 2.25rem/1.2 var(--font-mono);
+  letter-spacing: 0.15em;
+}
+
+.room__code--empty {
+  color: var(--text-faint);
+}
+
+.room__qr {
+  flex: none;
+  width: 112px;
+  height: 112px;
+  display: grid;
+  place-items: center;
+  border: 1.5px dashed var(--border);
+  border-radius: var(--radius-small);
+  color: var(--text-faint);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.room__link-row {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.room__link {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  font-size: 0.875rem;
+  text-overflow: ellipsis;
+}
+
+/* OŻYW */
+.host__actions {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--space-5) + var(--safe-bottom));
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  text-align: center;
+}
+
+.host__animate {
+  min-height: 64px;
+  padding: 0 var(--space-6) 0 calc(var(--space-6) + 0.1em);
+  border-radius: 999px;
+  font: 800 1.25rem/1 var(--font-display);
+  letter-spacing: 0.1em;
+}
+
+.host__animate:not(:disabled) {
+  box-shadow:
+    0 0 0 6px color-mix(in srgb, var(--accent) 18%, transparent),
+    0 10px 30px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.host__hint {
+  font-size: 0.8125rem;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+/* Wąski ekran (host na telefonie — rzadki przypadek, ale nic nie może wyjść poza ekran) */
+@media (max-width: 600px) {
+  .host__panel {
+    left: calc(var(--space-3) + var(--safe-left));
+    right: calc(var(--space-3) + var(--safe-right));
+    top: calc(var(--space-3) + var(--safe-top));
+    width: auto;
+    gap: var(--space-3);
+    padding: var(--space-3);
+  }
+
+  .room__code {
+    font-size: 1.75rem;
+  }
+
+  .room__qr {
+    width: 88px;
+    height: 88px;
+  }
+}

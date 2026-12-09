@@ -1,0 +1,228 @@
+/* Podstawa wyglądu: zmienne, reset, typografia i wspólne kontrolki. Tryb ciemny, mobile-first. */
+
+:root {
+  color-scheme: dark;
+
+  --bg: #0e1014;
+  --surface: #171a21;
+  --surface-raised: #1f232c;
+  --surface-hover: #262b35;
+  --border: #2b303b;
+  --border-strong: #3a4150;
+  --text: #eceff4;
+  --text-dim: #9aa3b2;
+  --text-faint: #5d6574;
+  --accent: #ff8a5c;
+  --accent-hover: color-mix(in srgb, var(--accent) 85%, white);
+  --accent-text: #1a0d07;
+
+  /* Kartka gościa jest jasna: ciemny tusz na papierze czyta się jak rysunek, także w ciemnym interfejsie */
+  --paper: #f4efe6;
+  --ink: #1b1d22;
+
+  --state-idle: #7b8494;
+  --state-waiting: #f5c451;
+  --state-connecting: #6cb6ff;
+  --state-connected: #5fd38d;
+  --state-error: #ff6b6b;
+
+  --radius: 14px;
+  --radius-small: 10px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  /* Marginesy bezpieczne dla notcha i paska gestów telefonu */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-display: ui-rounded, "SF Pro Rounded", "Segoe UI Variable Display", system-ui, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", "Segoe UI Mono", Consolas, monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.5 var(--font);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  text-size-adjust: 100%;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* Tekst tylko dla czytników ekranu */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Wskaźnik stanu połączenia (ui/status-ui.js). Kurczy się z wielokropkiem, zamiast rozpychać pasek. */
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 100%;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+  --status-color: var(--state-idle);
+}
+
+.status__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.status__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--status-color);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--status-color) 25%, transparent);
+}
+
+.status[data-state="waiting"] { --status-color: var(--state-waiting); }
+.status[data-state="connecting"] { --status-color: var(--state-connecting); }
+.status[data-state="connected"] { --status-color: var(--state-connected); }
+.status[data-state="error"] { --status-color: var(--state-error); color: var(--state-error); }
+
+/* Pulsowanie mówi, że coś się dzieje — tylko w stanach przejściowych */
+.status[data-state="waiting"] .status__dot,
+.status[data-state="connecting"] .status__dot {
+  animation: status-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes status-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* Przyciski */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 48px; /* wygodny cel dotyku na telefonie */
+  padding: 0 var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  background: var(--surface-raised);
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 120ms, border-color 120ms, opacity 120ms, transform 80ms;
+}
+
+.button:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+}
+
+.button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.button--primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.button--primary:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--accent-hover);
+}
+
+.button--small {
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  font-size: 0.875rem;
+}
+
+/* Pola tekstowe: fokus pokazuje ramka pola zamiast obrysu */
+.input {
+  min-height: 48px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  background: var(--bg);
+  outline: none;
+  transition: border-color 120ms;
+}
+
+.input::placeholder {
+  color: var(--text-faint);
+}
+
+.input:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
