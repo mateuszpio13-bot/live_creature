@@ -1,0 +1,74 @@
+{
+  "signaling": true,
+  "prelude": "/* Przełącznik schowka dla kroków scenariusza: 'real' — przeglądarka bez zmian; 'insecure' — brak Clipboard API jak na stronie http://192.168… (zostaje kopiowanie zaznaczenia); 'blocked' — kopiowanie niemożliwe. */ window.clipboardMode = 'real'; const realClipboard = navigator.clipboard; Object.defineProperty(Navigator.prototype, 'clipboard', { configurable: true, get: () => (window.clipboardMode === 'real' ? realClipboard : undefined) }); const realExec = document.execCommand.bind(document); document.execCommand = (command, ...rest) => (window.clipboardMode === 'blocked' && command === 'copy' ? false : realExec(command, ...rest)); window.waitUntil = (check, what, ms = 12000) => new Promise((done, fail) => { const start = Date.now(); const tick = () => { let ok = false; try { ok = check(); } catch {} if (ok) done(Date.now() - start); else if (Date.now() - start > ms) fail(new Error('nie doczekałem się: ' + what)); else setTimeout(tick, 100); }; tick(); }); window.q = (selector) => document.querySelector(selector);",
+  "steps": [
+    {
+      "label": "pokój: kod i link dla gościa",
+      "viewport": "desktop",
+      "goto": "./",
+      "eval": "(async () => { q('.start__create').click(); await waitUntil(() => q('.host__status [role=status]').dataset.state === 'waiting', 'pokoju hosta'); const code = q('.room__code').textContent; const link = q('.room__link').value; const want = location.origin + location.pathname + '?room=' + code; if (link !== want) throw new Error('link ' + link + ' zamiast ' + want); if (q('.room__copy').disabled) throw new Error('Kopiuj wyłączone'); if (q('.room__local-note').hidden) throw new Error('brak ostrzeżenia o adresie 127.0.0.1'); return link; })()",
+      "checkOverflow": true,
+      "separate": [".host__panel", ".host__actions"],
+      "shot": "sharing-room"
+    },
+    {
+      "label": "QR koduje dokładnie link z pola",
+      "eval": "(async () => { await waitUntil(() => q('.room__qr--ready svg path'), 'kodu QR'); const { loadQrLibrary, qrMatrix, qrPath } = await import(new URL('src/ui/qr-code.js', location.href).href); const matrix = qrMatrix(await loadQrLibrary(), q('.room__link').value); if (q('.room__qr path').getAttribute('d') !== qrPath(matrix)) throw new Error('QR nie odpowiada linkowi z pola'); const box = q('.room__qr').getBoundingClientRect(); if (Math.round(box.width) !== 160 || Math.round(box.height) !== 160) throw new Error('QR ' + box.width + '×' + box.height); const label = q('.room__qr').getAttribute('aria-label'); if (!label.includes(q('.room__code').textContent)) throw new Error('opis QR bez kodu: ' + label); return matrix.length + ' pól + margines, ' + (box.width / (matrix.length + 8)).toFixed(1) + ' px na pole'; })()",
+      "checkOverflow": true,
+      "separate": [".host__panel", ".host__actions"],
+      "shot": "sharing-qr"
+    },
+    {
+      "label": "QR na dużym ekranie",
+      "viewport": {"width": 1920, "height": 1080, "dpr": 1, "mobile": false},
+      "eval": "(() => { const box = q('.room__qr').getBoundingClientRect(); if (Math.round(box.width) !== 220) throw new Error('QR ' + box.width + ' px'); return 'QR ' + box.width + ' px'; })()",
+      "checkOverflow": true,
+      "separate": [".host__panel", ".host__actions"],
+      "shot": "sharing-qr-large"
+    },
+    {
+      "label": "Kopiuj: schowek",
+      "viewport": "desktop",
+      "pointer": {"type": "mouse", "target": ".room__copy", "path": [[0.5,0.5]]},
+      "eval": "(() => { if (q('.room__copy').textContent !== 'Skopiowano') throw new Error('przycisk: ' + q('.room__copy').textContent); if (!q('.room__copy-hint').hidden) throw new Error('podpowiedź przy udanym kopiowaniu'); return q('.room__announce').textContent; })()"
+    },
+    {
+      "label": "po chwili przycisk znowu „Kopiuj”",
+      "wait": 2300,
+      "eval": "(() => { if (q('.room__copy').textContent !== 'Kopiuj') throw new Error('przycisk: ' + q('.room__copy').textContent); window.clipboardMode = 'insecure'; return 'Kopiuj; dalej bez Clipboard API: ' + navigator.clipboard; })()"
+    },
+    {
+      "label": "Kopiuj bez Clipboard API (strona http w sieci domowej)",
+      "pointer": {"type": "mouse", "target": ".room__copy", "path": [[0.5,0.5]]},
+      "eval": "(() => { if (q('.room__copy').textContent !== 'Skopiowano') throw new Error('przycisk: ' + q('.room__copy').textContent); window.clipboardMode = 'blocked'; return 'skopiowane przez zaznaczenie'; })()"
+    },
+    {
+      "label": "kopiowanie niemożliwe: link zaznaczony z podpowiedzią",
+      "pointer": {"type": "mouse", "target": ".room__copy", "path": [[0.5,0.5]]},
+      "eval": "(() => { const input = q('.room__link'); if (q('.room__copy').textContent !== 'Zaznaczono') throw new Error('przycisk: ' + q('.room__copy').textContent); if (q('.room__copy-hint').hidden) throw new Error('brak podpowiedzi'); if (document.activeElement !== input || input.selectionStart !== 0 || input.selectionEnd !== input.value.length) throw new Error('link nie jest zaznaczony w całości'); window.clipboardMode = 'real'; return q('.room__announce').textContent; })()",
+      "checkOverflow": true,
+      "separate": [".host__panel", ".host__actions"],
+      "shot": "sharing-copy-blocked"
+    },
+    {
+      "label": "panel pokoju @ phone",
+      "viewport": "phone",
+      "eval": "(() => { const box = q('.room__qr').getBoundingClientRect(); if (Math.round(box.width) !== 88) throw new Error('QR ' + box.width + ' px'); return 'QR ' + box.width + ' px'; })()",
+      "checkOverflow": true,
+      "separate": [".host__panel", ".host__actions"],
+      "shot": "sharing-phone"
+    },
+    {
+      "label": "panel pokoju @ phone-landscape",
+      "viewport": "phone-landscape",
+      "checkOverflow": true,
+      "separate": [".host__panel", ".host__actions"],
+      "shot": "sharing-phone-landscape"
+    },
+    {
+      "label": "gość otwiera link z panelu",
+      "viewport": "desktop",
+      "eval": "(async () => { const f = document.createElement('iframe'); f.src = q('.room__link').value; f.style.cssText = 'position:fixed;bottom:0;right:0;width:360px;height:620px;border:0;z-index:10'; document.body.append(f); await waitUntil(() => f.contentDocument?.querySelector('.guest__status [role=status]')?.dataset.state === 'connected' && q('.host__status [role=status]').dataset.state === 'connected', 'połączenia gościa z linku'); if (f.contentWindow.performance.getEntriesByType('resource').some((entry) => entry.name.includes('qrcode'))) throw new Error('gość pobrał bibliotekę QR'); if (q('.room__qr--ready svg') === null) throw new Error('QR zniknął po połączeniu gościa'); return 'gość połączony linkiem z panelu, bez biblioteki QR; QR u hosta został'; })()"
+    }
+  ]
+}

@@ -136,6 +136,7 @@ input {
 .status[data-state="waiting"] { --status-color: var(--state-waiting); }
 .status[data-state="connecting"] { --status-color: var(--state-connecting); }
 .status[data-state="connected"] { --status-color: var(--state-connected); }
+.status[data-state="disconnected"] { --status-color: var(--state-error); }
 .status[data-state="error"] { --status-color: var(--state-error); color: var(--state-error); }
 
 /* Pulsowanie mówi, że coś się dzieje — tylko w stanach przejściowych */
@@ -148,6 +149,35 @@ input {
   50% {
     opacity: 0.35;
   }
+}
+
+/* Komunikat o połączeniu (ui/status-ui.js): co się stało, co zrobić i przyciski. Zwarty, bo na telefonie
+   w poziomie dzieli ekran z kartką; pasek w kolorze błędu odróżnia go od zwykłego tekstu. */
+.notice {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--state-error);
+  border-radius: var(--radius-small);
+  background: var(--surface);
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.notice__title {
+  font-weight: 700;
+}
+
+.notice__text {
+  color: var(--text-dim);
+}
+
+.notice__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
 }
 
 /* Przyciski */

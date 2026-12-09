@@ -10,7 +10,8 @@ import { logger } from '../utils/logger.js';
 export const DRAWING_VERSION = 1;
 
 const { minAspect, maxAspect, shortSide } = APP_CONFIG.sheet;
-const { coordinateDecimals, maxStrokes, maxPoints, maxStrokeId, maxRoleLength } = APP_CONFIG.drawing;
+const { coordinateDecimals, maxStrokes, maxPoints, maxStrokeId, maxRoleLength, defaultLineWidth, minLineWidth, maxLineWidth } =
+  APP_CONFIG.drawing;
 const SCALE = 10 ** coordinateDecimals;
 // Rola to identyfikator w rodzaju „body” albo „eye”. Wąski wzorzec, bo rola przychodzi z sieci,
 // a w przyszłym trybie oznaczania może trafić do interfejsu.
@@ -25,11 +26,16 @@ const isValidRole = (role) =>
   typeof role === 'string' && role.length <= maxRoleLength && ROLE_PATTERN.test(role);
 const isOnSheet = (value, max) => typeof value === 'number' && value >= 0 && value <= max;
 
+/** Grubość kreski, jaką przyjmuje K-1 (jednostki rysunku, w granicach z konfiguracji). @param {unknown} value */
+export const isValidLineWidth = (value) => typeof value === 'number' && value >= minLineWidth && value <= maxLineWidth;
+
 /**
- * @typedef {Readonly<{ id: number, points: number[], role: string | undefined }>} Stroke
- *   `points` to płaska lista [x0, y0, x1, y1, …] — tylko do odczytu, zmienia ją wyłącznie model.
+ * @typedef {Readonly<{ id: number, points: number[], lineWidth: number, role: string | undefined }>} Stroke
+ *   `points` to płaska lista [x0, y0, x1, y1, …] — tylko do odczytu, zmienia ją wyłącznie model;
+ *   `lineWidth` — grubość w jednostkach rysunku.
  * @typedef {{ version: number, width: number, height: number,
- *   strokes: Array<{ id: number, points: number[], role?: string }> }} DrawingSnapshot
+ *   strokes: Array<{ id: number, points: number[], lineWidth?: number, role?: string }> }} DrawingSnapshot
+ *   `lineWidth` model zapisuje zawsze; w migawce z zewnątrz może go nie być (wtedy `defaultLineWidth`).
  * @typedef {{ type: 'stroke-start', id: number }
  *   | { type: 'stroke-points', id: number, from: number }
  *   | { type: 'stroke-end', id: number }
@@ -84,6 +90,7 @@ export function validateSnapshot(value) {
     if (ids.has(stroke.id)) return 'powtórzony identyfikator kreski';
     ids.add(stroke.id);
     if (stroke.role !== undefined && !isValidRole(stroke.role)) return 'nieprawidłowa rola kreski';
+    if (stroke.lineWidth !== undefined && !isValidLineWidth(stroke.lineWidth)) return 'nieprawidłowa grubość kreski';
     const { points } = stroke;
     if (!Array.isArray(points) || points.length === 0 || points.length % 2 !== 0) {
       return 'nieprawidłowa lista punktów';
@@ -145,17 +152,24 @@ export function createDrawing() {
    * Zaczyna kreskę od pierwszego punktu. Kreska z jednym punktem jest poprawna (np. oko-kropka).
    * @param {number} x
    * @param {number} y
-   * @param {string} [role] rola kreski (D-03); bez niej rolę zgaduje parser stworka
-   * @returns {number | null} identyfikator kreski albo null, gdy punkt jest nieprawidłowy, rysunek pełny
-   *   albo identyfikatory się wyczerpały (tylko po wczytaniu migawki z identyfikatorem na granicy)
+   * @param {{ lineWidth?: number, role?: string }} [options] lineWidth — grubość w jednostkach rysunku
+   *   (domyślnie `defaultLineWidth`), przycięta do granic z konfiguracji, jak punkt do kartki; role — rola
+   *   kreski (D-03), bez niej rolę zgaduje parser stworka
+   * @returns {number | null} identyfikator kreski albo null, gdy punkt lub grubość jest nieprawidłowa
+   *   (np. NaN z kartki o zerowym rozmiarze), rysunek pełny albo identyfikatory się wyczerpały
+   *   (tylko po wczytaniu migawki z identyfikatorem na granicy)
    */
-  function beginStroke(x, y, role) {
+  function beginStroke(x, y, options = {}) {
+    // Obiekt, a nie np. sama rola jako trzeci argument (dawne API) — taki błąd ma być widoczny, a nie cichy.
+    if (!isPlainObject(options)) throw new TypeError('Opcje kreski muszą być obiektem.');
+    const { lineWidth = defaultLineWidth, role } = options;
     if (role !== undefined && !isValidRole(role)) throw new TypeError('Nieprawidłowa rola kreski.');
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(lineWidth)) return null;
     if (strokes.length >= maxStrokes || pointCount >= maxPoints || nextId > maxStrokeId) return null;
     const stroke = Object.freeze({
       id: nextId,
       points: [clampToSheet(x, frame.width), clampToSheet(y, frame.height)],
+      lineWidth: Math.min(maxLineWidth, Math.max(minLineWidth, round(lineWidth))),
       role,
     });
     nextId += 1;
@@ -212,6 +226,49 @@ export function createDrawing() {
     return true;
   }
 
+  /**
+   * Zastępuje kreski nowymi, w całości albo wcale: gumka (E3-10) zamienia kreskę na jej kawałki,
+   * a cofnięcie starcia — kawałki z powrotem na kreskę. Zmiana idzie zwykłymi zdarzeniami: `stroke-remove`
+   * dla każdej usuwanej kreski, potem dla każdej nowej `stroke-start`, `stroke-points` po jednym punkcie
+   * i `stroke-end` — jak przy rysowaniu, więc płótno i sieć (K-2) nie potrzebują niczego nowego. Nowe kreski
+   * dostają nowe identyfikatory i trafiają na koniec rysunku (przy jednym kolorze kolejności nie widać).
+   * @param {ReadonlyArray<number>} removeIds kreski do usunięcia
+   * @param {ReadonlyArray<{ points: ReadonlyArray<number>, lineWidth?: number, role?: string }>} additions nowe
+   *   kreski: punkty jak w K-1 (co najmniej jeden; model zaokrągla je, przycina do kartki i pomija powtórzone),
+   *   grubość i rola jak w beginStroke
+   * @returns {number[] | null} identyfikatory nowych kresek w kolejności `additions` albo null, gdy nic się
+   *   nie zmieniło: brak którejś kreski do usunięcia, nieprawidłowy punkt lub grubość albo przekroczony limit
+   */
+  function replaceStrokes(removeIds, additions) {
+    if (!Array.isArray(removeIds) || !Array.isArray(additions)) throw new TypeError('Kreski do zamiany muszą być listami.');
+    for (const addition of additions) {
+      if (!isPlainObject(addition)) throw new TypeError('Nowa kreska musi być obiektem.');
+      const { points, role } = addition;
+      if (!Array.isArray(points) || points.length === 0 || points.length % 2 !== 0) {
+        throw new TypeError('Nieprawidłowa lista punktów nowej kreski.');
+      }
+      if (role !== undefined && !isValidRole(role)) throw new TypeError('Nieprawidłowa rola kreski.');
+    }
+    const removed = new Set(removeIds);
+    if (removed.size !== removeIds.length || removeIds.some((id) => !byId.has(id))) return null;
+    // Limity sprawdzone z góry dla stanu po zamianie, więc żaden krok niżej nie odmówi w połowie.
+    let points = pointCount;
+    for (const id of removed) points -= byId.get(id).points.length / 2;
+    for (const { points: added, lineWidth = defaultLineWidth } of additions) {
+      if (!added.every(Number.isFinite) || !Number.isFinite(lineWidth)) return null;
+      points += added.length / 2;
+    }
+    const strokeCount = strokes.length - removed.size + additions.length;
+    if (strokeCount > maxStrokes || points > maxPoints || nextId + additions.length - 1 > maxStrokeId) return null;
+    for (const id of removed) removeStroke(id);
+    return additions.map(({ points: added, lineWidth, role }) => {
+      const id = beginStroke(added[0], added[1], { lineWidth, role });
+      for (let i = 2; i < added.length; i += 2) addPoint(id, added[i], added[i + 1]);
+      endStroke(id);
+      return id;
+    });
+  }
+
   /** Usuwa wszystkie kreski; kartka zostaje. @returns {boolean} false, gdy nie było czego czyścić */
   function clear() {
     if (strokes.length === 0) return false;
@@ -242,8 +299,8 @@ export function createDrawing() {
       version: DRAWING_VERSION,
       width: frame.width,
       height: frame.height,
-      strokes: strokes.map(({ id, points, role }) =>
-        role === undefined ? { id, points: points.slice() } : { id, points: points.slice(), role },
+      strokes: strokes.map(({ id, points, lineWidth, role }) =>
+        role === undefined ? { id, points: points.slice(), lineWidth } : { id, points: points.slice(), lineWidth, role },
       ),
     };
   }
@@ -257,7 +314,9 @@ export function createDrawing() {
     const problem = validateSnapshot(value);
     if (problem) throw new TypeError(`Nieprawidłowy rysunek: ${problem}.`);
     frame = Object.freeze({ width: value.width, height: value.height });
-    strokes = value.strokes.map(({ id, points, role }) => Object.freeze({ id, points: points.slice(), role }));
+    strokes = value.strokes.map(({ id, points, lineWidth = defaultLineWidth, role }) =>
+      Object.freeze({ id, points: points.slice(), lineWidth, role }),
+    );
     byId.clear();
     pointCount = 0;
     for (const stroke of strokes) {
@@ -288,6 +347,7 @@ export function createDrawing() {
     addPoint,
     endStroke,
     removeStroke,
+    replaceStrokes,
     clear,
     setSheet,
     snapshot,

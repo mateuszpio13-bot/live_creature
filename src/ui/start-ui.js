@@ -1,5 +1,13 @@
 // Ekran startowy: wybór roli — utworzenie pokoju (host) albo wpisanie kodu (gość).
 
+import { connectionNotice } from './status-ui.js';
+
+const EMPTY_CODE_HINT = 'Wpisz kod pokoju, który widzisz na ekranie hosta.';
+const invalidCodeHint = () => {
+  const { title, text } = connectionNotice('guest', 'invalid-code');
+  return `${title}. ${text}`;
+};
+
 const CREATURE_ICON = `
   <svg class="start__icon" viewBox="0 0 32 32" aria-hidden="true">
     <path d="M6 20c0-7 4.5-13 10-13s10 6 10 13c0 4-3 6-10 6S6 24 6 20z" fill="currentColor"/>
@@ -9,10 +17,19 @@ const CREATURE_ICON = `
 
 /**
  * @param {HTMLElement} container
- * @param {{ onCreateRoom: () => void, onJoin: (code: string) => void }} actions
+ * @param {{
+ *   onCreateRoom: () => void,
+ *   onJoin: (code: string) => void,
+ *   readCode: (text: string) => string | null,
+ *   code?: string,
+ *   codeInvalid?: boolean,
+ * }} options
+ *   readCode — poprawny kod z tekstu pola (wpisanego kodu albo wklejonego linku) albo null; onJoin dostaje
+ *   już sprawdzony kod. code — kod wpisany na start (do poprawienia), codeInvalid — czy od razu powiedzieć,
+ *   że jest zły (np. zły kod z linku).
  * @returns {{ destroy: () => void }}
  */
-export function createStartView(container, { onCreateRoom, onJoin }) {
+export function createStartView(container, { onCreateRoom, onJoin, readCode, code = '', codeInvalid = false }) {
   const view = document.createElement('section');
   view.className = 'start';
   view.innerHTML = `
@@ -45,26 +62,40 @@ export function createStartView(container, { onCreateRoom, onJoin }) {
   const input = view.querySelector('.start__code');
   const hint = view.querySelector('.start__hint');
 
+  const showHint = (text) => {
+    hint.textContent = text;
+    input.setAttribute('aria-invalid', 'true');
+    input.focus();
+  };
   const handleCreate = () => onCreateRoom();
+  // Format kodu sprawdzamy od razu, bez łączenia: literówka nie kosztuje czekania na sieć.
+  // Czy pokój istnieje, powie dopiero sieć — w widoku gościa.
   const handleSubmit = (event) => {
     event.preventDefault();
-    const code = input.value.trim();
-    if (!code) {
-      // Poprawność samego kodu sprawdza dopiero sieć (E3-01, E3-04); tu tylko pusty formularz.
-      hint.textContent = 'Wpisz kod pokoju, który widzisz na ekranie hosta.';
-      input.focus();
+    const text = input.value.trim();
+    if (!text) {
+      showHint(EMPTY_CODE_HINT);
       return;
     }
-    onJoin(code);
+    const roomCode = readCode(text);
+    if (!roomCode) {
+      showHint(invalidCodeHint());
+      return;
+    }
+    onJoin(roomCode);
   };
   const clearHint = () => {
     hint.textContent = '';
+    input.removeAttribute('aria-invalid');
   };
 
   createButton.addEventListener('click', handleCreate);
   form.addEventListener('submit', handleSubmit);
   input.addEventListener('input', clearHint);
   container.append(view);
+  input.value = code;
+  if (codeInvalid) showHint(invalidCodeHint());
+  else if (code) input.focus();
 
   return {
     destroy() {

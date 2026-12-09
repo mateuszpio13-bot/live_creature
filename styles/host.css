@@ -1,14 +1,18 @@
-/* Widok hosta: scena na całe okno, a nad nią panel pokoju i OŻYW. Oba stoją w siatce, a nie
-   w pozycjonowaniu absolutnym, więc w żadnym rozmiarze okna nie wejdą na siebie (na telefonie
-   w poziomie OŻYW wjeżdżał na panel). */
+/* Widok hosta: scena na całe okno, a nad nią panel pokoju, kartka gościa i OŻYW. Wszystkie trzy stoją
+   w siatce, a nie w pozycjonowaniu absolutnym, więc w żadnym rozmiarze okna nie wejdą na siebie
+   (na telefonie w poziomie OŻYW wjeżdżał na panel). Kartka zajmuje wolną część obok panelu, a OŻYW stoi
+   pod nią — przycisk ożywia właśnie ten rysunek. */
 
 .host {
   position: fixed;
   inset: 0;
   overflow: hidden;
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'panel stage'
+    'panel actions';
   gap: var(--space-4);
   padding:
     calc(var(--space-4) + var(--safe-top))
@@ -27,17 +31,19 @@
     var(--bg);
 }
 
-/* Scena jest pozycjonowana, więc bez własnej warstwy przykryłaby panel i OŻYW. */
+/* Scena jest pozycjonowana, więc bez własnej warstwy przykryłaby panel, kartkę i OŻYW. */
 .host__panel,
+.host__stage,
 .host__actions {
   position: relative;
   z-index: 1;
 }
 
 .host__panel {
+  grid-area: panel;
   align-self: start;
   justify-self: start;
-  width: 320px;
+  width: 360px; /* kod pokoju obok QR 160 px */
   max-width: 100%;
   max-height: 100%; /* gdy okno jest bardzo niskie, panel przewija się w swoim polu siatki */
   overflow: auto;
@@ -109,10 +115,12 @@
   color: var(--text-faint);
 }
 
+/* QR na komputerze: link pokoju to ok. 40 pól z marginesem, więc 160 px daje ok. 4 px na pole —
+   telefon skanuje go z odległości, z jakiej patrzy się na ekran laptopa. */
 .room__qr {
   flex: none;
-  width: 112px;
-  height: 112px;
+  width: 160px;
+  height: 160px;
   display: grid;
   place-items: center;
   border: 1.5px dashed var(--border);
@@ -120,6 +128,17 @@
   color: var(--text-faint);
   font-weight: 700;
   letter-spacing: 0.1em;
+}
+
+.room__qr--ready {
+  border: 0;
+  overflow: hidden; /* zaokrąglone rogi tną tylko jasny margines kodu */
+}
+
+.room__qr svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 .room__link-row {
@@ -136,8 +155,59 @@
   text-overflow: ellipsis;
 }
 
+/* Stała szerokość: „Skopiowano” i „Zaznaczono” nie przesuwają pola z linkiem. */
+.room__copy {
+  flex: none;
+  min-width: 6.75rem;
+}
+
+.room__note {
+  font-size: 0.8125rem;
+  color: var(--text-dim);
+}
+
+.room__local-note {
+  padding-left: var(--space-2);
+  border-left: 3px solid var(--state-waiting);
+}
+
+/* Kartka gościa (host-ui.js): największy prostokąt o proporcjach rysunku (D-14), który mieści się
+   w wolnej części ekranu. --sheet-aspect ustawia host-ui.js z pierwszej migawki od gościa — do tej pory
+   kartka jest ukryta, więc zmienna celowo nie ma wartości zapasowej. */
+.host__stage {
+  grid-area: stage;
+  container-type: size; /* kartka liczy rozmiar z wolnej szerokości i wysokości (cqw/cqh) */
+  display: grid;
+  place-items: center;
+}
+
+.host__sheet {
+  width: min(100cqw, 100cqh * var(--sheet-aspect));
+  aspect-ratio: var(--sheet-aspect);
+  container-type: inline-size; /* rozmiar podpowiedzi liczony od szerokości kartki */
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--paper);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 16px 40px rgba(0, 0, 0, 0.45);
+}
+
+.host__sheet-hint {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  color: color-mix(in srgb, var(--ink) 38%, transparent);
+  font-size: clamp(0.8125rem, 6cqw, 1.5rem);
+  font-weight: 600;
+  text-align: center;
+  text-wrap: balance;
+}
+
 /* OŻYW */
 .host__actions {
+  grid-area: actions;
   justify-self: center;
   display: flex;
   flex-direction: column;
@@ -193,22 +263,32 @@
   }
 }
 
-/* Wąski ekran: panel na całą szerokość, OŻYW pod nim. */
+/* Wąski ekran: panel na całą szerokość, pod nim kartka, na dole OŻYW. Wiersz panelu może zmaleć poniżej
+   jego treści (minmax(0, auto)) — wtedy panel przewija się w swoim polu, a OŻYW zostaje na ekranie. */
 @media (max-width: 600px) {
+  .host {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, auto) minmax(0, 1fr) auto;
+    grid-template-areas:
+      'panel'
+      'stage'
+      'actions';
+  }
+
   .host__panel {
     justify-self: stretch;
     width: auto;
   }
 }
 
-/* Niski i szeroki (telefon w poziomie): OŻYW obok panelu, na dole wolnej części ekranu. */
-@media (max-height: 500px) and (min-width: 601px) {
-  .host {
-    grid-template-columns: auto minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr);
+/* Duży ekran (telewizor, monitor oglądany z daleka): większy QR, żeby skanować go z kilku kroków. */
+@media (min-width: 1600px) and (min-height: 900px) {
+  .host__panel {
+    width: 420px;
   }
 
-  .host__actions {
-    align-self: end;
+  .room__qr {
+    width: 220px;
+    height: 220px;
   }
 }

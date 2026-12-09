@@ -1,12 +1,17 @@
 /* Widok gościa: pasek statusu u góry, pod nim kartka o proporcjach rysunku, wpisana w resztę ekranu,
-   i przyciski poprawiania (w pionie pod kartką, w poziomie w pasku u góry). */
+   oraz pióro i przyciski poprawiania (w pionie pod kartką, w poziomie w pasku u góry). */
 
 /* Odświeżenie przeciągnięciem w dół skasowałoby rysunek (sesja bez zapisu, D-05). Na kartce blokuje je
    już touch-action z input.js; tu — także przy pociągnięciu za pasek. Chrome bierze to ustawienie
-   z elementu głównego, a starsze wersje z body — stąd oba. Inne gesty (np. powiększanie) zostają. */
+   z elementu głównego, a starsze wersje z body — stąd oba.
+   Powiększanie dwoma palcami (i stuknięciem dwukrotnym) jest wyłączone na całym widoku gościa — decyzja
+   użytkownika po teście na telefonie (E3-09): gest na pasku albo przyciskach powiększał stronę i kartka
+   uciekała spod palca. touch-action działa jak przecięcie wartości elementu i jego przodków, więc
+   pan-x pan-y na elemencie głównym zostawia przewijanie, a zabiera tylko powiększanie; płótno ma none. */
 html:has(.guest),
 html:has(.guest) body {
   overscroll-behavior: none;
+  touch-action: pan-x pan-y;
 }
 
 .guest {
@@ -17,19 +22,27 @@ html:has(.guest) body {
   display: grid;
   /* Jawna kolumna minmax(0, 1fr): bez niej zbyt szeroki pasek poszerzałby siatkę, a z nią kartkę (100cqw) */
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  grid-template-areas: "bar" "stage" "tools";
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-areas: "bar" "notice" "stage" "tools";
   padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
 }
 
+/* Komunikat o połączeniu (status-ui.js) we własnym rzędzie nad kartką: nie zasłania jej i nie blokuje
+   rysowania. Ukryty komunikat nie zajmuje miejsca — rząd ma wtedy zerową wysokość. */
+.guest__notice {
+  grid-area: notice;
+  margin: 0 var(--space-3) var(--space-3);
+}
+
+/* Margines boczny jak kartki, komunikatu i narzędzi (12 px), a odstęp mniejszy niż gdzie indziej: obok kodu
+   pokoju i przycisku pełnego ekranu najdłuższy status mieści się bez ucięcia na telefonie 360 px. */
 .guest__bar {
   grid-area: bar;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
+  gap: var(--space-2);
   min-height: 52px;
-  padding: var(--space-2) var(--space-4);
+  padding: var(--space-2) var(--space-3);
 }
 
 .guest__room {
@@ -47,8 +60,23 @@ html:has(.guest) body {
   letter-spacing: 0.12em;
 }
 
+/* Pełny ekran (E3-11): kwadratowy przycisk tuż za kodem pokoju, w wysokości paska (36 px), żeby go nie
+   podnosić. Ikona pokazuje, co zrobi kliknięcie: narożniki na zewnątrz — włączy, do środka — wyłączy. */
+.guest__fullscreen {
+  flex: none;
+  width: 36px;
+  padding: 0;
+}
+
+.guest__fullscreen[aria-pressed='true'] .fullscreen-enter,
+.guest__fullscreen[aria-pressed='false'] .fullscreen-exit {
+  display: none;
+}
+
+/* Status przy prawej krawędzi paska, kod pokoju i przycisk pełnego ekranu — razem po lewej */
 .guest__status {
   min-width: 0;
+  margin-left: auto;
 }
 
 .guest__stage {
@@ -89,19 +117,83 @@ html:has(.guest) body {
   user-select: none;
 }
 
-/* Cofnij i Wyczyść: w pionie pod kartką, pod kciukiem, na całą szerokość */
+/* Pióro z gumką, Cofnij i Wyczyść: w pionie pod kartką, pod kciukiem, na całą szerokość. Mniejszy odstęp
+   niż gdzie indziej — cztery przyciski przełącznika, Cofnij i Wyczyść mieszczą się w rzędzie na 360 px. */
 .guest__tools {
   grid-area: tools;
   display: flex;
   justify-content: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
   padding: 0 var(--space-3) var(--space-3);
 }
 
 .guest__tools .button {
   flex: 1 1 0;
   max-width: 220px;
-  padding: 0 var(--space-4);
+  padding: 0 var(--space-3); /* pióro, Cofnij i Wyczyść mieszczą się w jednym rzędzie na telefonie 360 px */
+}
+
+/* Pióro (guest-ui.js): trzy grubości i gumka jako jeden przełącznik tej samej wysokości co przyciski obok (48 px). */
+.pens {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  background: var(--surface-raised);
+}
+
+.pen {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  min-height: 40px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.pen:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.pen[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--accent);
+}
+
+/* Wzór: odcinek kreski, grubszy dla grubszego pióra (--pen-width — jednostki rysunku z guest-ui.js) */
+.pen__sample {
+  width: 20px;
+  height: calc(var(--pen-width) * 0.4px);
+  border-radius: 999px;
+  background: currentColor;
+}
+
+/* Gumka (E3-10): przechylony klocek z zamalowanym końcem — inny kształt niż poziome wzory piór */
+.pen__eraser {
+  width: 18px;
+  height: 11px;
+  border: 2px solid currentColor;
+  border-radius: 3px;
+  background: linear-gradient(to right, currentColor 40%, transparent 40%);
+  transform: rotate(-35deg);
+}
+
+/* Zasięg gumki nad kartką: koło, w którym tusz znika (rozmiar i położenie ustawia guest-ui.js).
+   Ciemny brzeg widać na papierze, jasna obwódka — na ciemnym tuszu. */
+.eraser-ring {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: 1.5px solid color-mix(in srgb, var(--ink) 75%, transparent);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.85);
+  pointer-events: none;
 }
 
 /* W poziomie wysokość jest najcenniejsza: przyciski idą do paska u góry, obok statusu,
@@ -109,8 +201,24 @@ html:has(.guest) body {
 @media (orientation: landscape) {
   .guest {
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: auto minmax(0, 1fr);
-    grid-template-areas: "bar tools" "stage stage";
+    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-areas: "bar tools" "notice notice" "stage stage";
+  }
+
+  /* W poziomie wysokość jest najcenniejsza: komunikat w jednym rzędzie — tekst po lewej, przyciski po
+     prawej — inaczej kartka kurczy się do paska. */
+  .guest__notice {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--space-3);
+    align-items: center;
+    margin-bottom: var(--space-2);
+    padding-block: var(--space-2);
+  }
+
+  .guest__notice .notice__actions {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    margin-top: 0;
   }
 
   .guest__tools {
@@ -121,5 +229,9 @@ html:has(.guest) body {
   .guest__tools .button {
     flex: none;
     min-height: 40px;
+  }
+
+  .pen {
+    min-height: 32px;
   }
 }

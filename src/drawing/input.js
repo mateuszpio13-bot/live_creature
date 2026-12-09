@@ -1,6 +1,8 @@
 // Wejście na kartce: palec, mysz i pióro jedną ścieżką Pointer Events (§4.2). Przelicza położenie z pikseli
 // ekranu na układ logiczny rysunku (K-1) i zapisuje kreski w modelu; samo nic nie rysuje — płótno
 // odświeża się z modelu. Rysuje jeden wskaźnik naraz: drugi palec nie zaczyna drugiej, równoległej kreski.
+// Z wybraną gumką (E3-10) ten sam ruch zamiast kreski podaje drogę gumki odcinkami (od poprzedniego punktu
+// do bieżącego) — przechwycenie, próbkowanie i przerwania działają tak samo jak przy piórze.
 
 import { APP_CONFIG } from '../config/app-config.js';
 import { farEnough } from './smoothing.js';
@@ -17,28 +19,55 @@ const MAIN_BUTTON = 0;
 const SURFACE_STYLE = Object.freeze({ touchAction: 'none', userSelect: 'none' });
 
 /**
+ * @typedef {{
+ *   active: () => boolean,
+ *   along: (path: [number, number, number, number], pointerType: string) => void,
+ *   end: () => void,
+ * }} EraserHandlers
+ *   active — czy wybrana jest gumka (czytane przy dotknięciu); along — ruch gumki po odcinku [ax, ay, bx, by]
+ *   w jednostkach rysunku (przy dotknięciu oba końce równe), z rodzajem wskaźnika (mouse, touch, pen) —
+ *   od niego zależy rozmiar gumki; end — puszczenie albo przerwanie
+ */
+
+/**
  * Podpina rysowanie do elementu kartki (płótna wypełniającego kartkę).
  * @param {HTMLElement} element
  * @param {ReturnType<typeof import('./strokes.js').createDrawing>} drawing
- * @param {{ minSpacingPx?: number }} [options] najmniejszy odstęp punktów w pikselach ekranu (smoothing.js)
+ * @param {{ minSpacingPx?: number, lineWidth?: () => number, eraser?: EraserHandlers }} [options]
+ *   minSpacingPx — najmniejszy odstęp punktów w pikselach ekranu (smoothing.js); lineWidth — grubość pióra
+ *   w jednostkach rysunku, czytana na początku każdej kreski (bez niej kreska ma grubość domyślną modelu);
+ *   eraser — gumka (np. historia z history.js); bez niej wejście tylko rysuje
  * @returns {{ destroy: () => void }}
  */
-export function attachPointerInput(element, drawing, { minSpacingPx = APP_CONFIG.drawing.minPointSpacingPx } = {}) {
-  let pointerId = null; // wskaźnik, który teraz rysuje
+export function attachPointerInput(
+  element,
+  drawing,
+  { minSpacingPx = APP_CONFIG.drawing.minPointSpacingPx, lineWidth, eraser } = {},
+) {
+  let pointerId = null; // wskaźnik, który teraz rysuje albo ściera
   let pointerType = ''; // jego rodzaj: mouse, touch albo pen
-  let strokeId = null;
-  // Ostatni zapisany punkt kreski w pikselach ekranu — od niego liczy się odstęp przy próbkowaniu.
+  let strokeId = null; // pióro: rysowana kreska
+  let eraserAt = null; // gumka: ostatnie położenie [x, y] w jednostkach rysunku; null — gumka nie ściera
+  // Ostatni zapisany punkt w pikselach ekranu — od niego liczy się odstęp przy próbkowaniu.
   let lastX = 0;
   let lastY = 0;
 
   // Położenie kartki odczytywane przy każdym zdarzeniu: po obrocie ekranu kartka ma inne miejsce
   // i rozmiar, a rysowanie nie zmienia układu strony, więc odczyt nie wymusza przeliczania stylów.
-  const addPoint = (event, rect) =>
-    drawing.addPoint(
-      strokeId,
-      ((event.clientX - rect.left) / rect.width) * drawing.width,
-      ((event.clientY - rect.top) / rect.height) * drawing.height,
-    );
+  const toDrawing = (event, rect) => [
+    ((event.clientX - rect.left) / rect.width) * drawing.width,
+    ((event.clientY - rect.top) / rect.height) * drawing.height,
+  ];
+
+  // Następny punkt ruchu: do kreski albo jako dalszy odcinek drogi gumki.
+  // @returns {boolean} false, gdy model odrzucił punkt kreski
+  function addPoint(event, rect) {
+    const [x, y] = toDrawing(event, rect);
+    if (eraserAt === null) return drawing.addPoint(strokeId, x, y);
+    eraser.along([eraserAt[0], eraserAt[1], x, y], pointerType);
+    eraserAt = [x, y];
+    return true;
+  }
 
   // Punkt w trakcie ruchu trafia do kreski tylko w odpowiedniej odległości od poprzedniego.
   // Odniesienie przesuwa się dopiero po zapisie: punkt odrzucony przez model (np. powtórzony
@@ -51,8 +80,13 @@ export function attachPointerInput(element, drawing, { minSpacingPx = APP_CONFIG
   }
 
   function finish() {
-    const id = strokeId;
     pointerId = null;
+    if (eraserAt !== null) {
+      eraserAt = null;
+      eraser.end();
+      return;
+    }
+    const id = strokeId;
     strokeId = null;
     drawing.endStroke(id);
   }
@@ -68,16 +102,20 @@ export function attachPointerInput(element, drawing, { minSpacingPx = APP_CONFIG
       if (!lost) return;
       finish();
     }
-    const rect = element.getBoundingClientRect();
     // Zerowy rozmiar kartki daje współrzędne NaN, a model odrzuca je (null) — kreska wtedy nie powstaje.
-    const id = drawing.beginStroke(
-      ((event.clientX - rect.left) / rect.width) * drawing.width,
-      ((event.clientY - rect.top) / rect.height) * drawing.height,
-    );
-    if (id === null) return;
+    // Grubość pióra i wybór gumki czytane tylko tutaj: zmiana w trakcie ruchu dotyczy następnego.
+    const [x, y] = toDrawing(event, element.getBoundingClientRect());
+    if (eraser?.active()) {
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+      eraserAt = [x, y];
+      eraser.along([x, y, x, y], event.pointerType);
+    } else {
+      const id = drawing.beginStroke(x, y, lineWidth ? { lineWidth: lineWidth() } : {});
+      if (id === null) return;
+      strokeId = id;
+    }
     pointerId = event.pointerId;
     pointerType = event.pointerType;
-    strokeId = id;
     lastX = event.clientX;
     lastY = event.clientY;
     // Przechwycenie: ruch poza kartką nadal trafia tutaj, więc kreska nie urywa się na krawędzi,
@@ -100,7 +138,7 @@ export function attachPointerInput(element, drawing, { minSpacingPx = APP_CONFIG
     for (let i = 0; i < coalesced.length; i += 1) addSampledPoint(coalesced[i], rect);
   }
 
-  // Punkt puszczenia zapisujemy zawsze, nawet tuż przy poprzednim: kreska kończy się dokładnie pod palcem.
+  // Punkt puszczenia zapisujemy zawsze, nawet tuż przy poprzednim: kreska (i starcie) kończy się dokładnie pod palcem.
   function onUp(event) {
     if (event.pointerId !== pointerId) return;
     addPoint(event, element.getBoundingClientRect());
@@ -108,7 +146,7 @@ export function attachPointerInput(element, drawing, { minSpacingPx = APP_CONFIG
   }
 
   // Anulowanie (przeglądarka przejęła wskaźnik, np. gest systemu albo odrzucenie dłoni) i utrata
-  // przechwycenia w trakcie kreski: narysowana część zostaje, bo gość ją widział. Położenie w zdarzeniu
+  // przechwycenia w trakcie kreski: narysowana (albo starta) część zostaje, bo gość ją widział. Położenie w zdarzeniu
   // anulowania bywa zerowe, więc go nie dopisujemy. Po zwykłym puszczeniu kreska jest już skończona.
   function onInterrupt(event) {
     if (event.pointerId === pointerId) finish();

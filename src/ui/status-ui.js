@@ -1,9 +1,10 @@
-// Wskaźnik stanu połączenia: kropka w kolorze stanu i krótki opis, inny dla hosta i dla gościa.
-// Pokazuje wyłącznie to, co mu się poda — o samym stanie decyduje sieć (E3), na razie atrapa.
+// Stan połączenia i komunikaty o nim: kropka w kolorze stanu z krótkim opisem (inny dla hosta i gościa)
+// oraz komunikat z wyjaśnieniem i przyciskami, gdy połączenie się nie udało. Pokazuje wyłącznie to,
+// co mu się poda — o stanie decyduje sieć (network.js), a o tym, co robią przyciski, app.js.
 
 import { logger } from '../utils/logger.js';
 
-export const STATUS_STATES = Object.freeze(['idle', 'waiting', 'connecting', 'connected', 'error']);
+export const STATUS_STATES = Object.freeze(['idle', 'waiting', 'connecting', 'connected', 'disconnected', 'error']);
 
 const LABELS = Object.freeze({
   host: {
@@ -11,6 +12,7 @@ const LABELS = Object.freeze({
     waiting: 'Czekam na gościa',
     connecting: 'Gość się łączy…',
     connected: 'Gość połączony',
+    disconnected: 'Rozłączono',
     error: 'Błąd połączenia',
   },
   guest: {
@@ -18,6 +20,7 @@ const LABELS = Object.freeze({
     waiting: 'Czekam na hosta',
     connecting: 'Łączę z pokojem…',
     connected: 'Połączono',
+    disconnected: 'Rozłączono',
     error: 'Nie udało się połączyć',
   },
 });
@@ -57,52 +60,175 @@ export function createStatusIndicator(role) {
   return { element, set };
 }
 
-/**
- * Atrapa do ręcznego przełączania stanów (adres z `?demo`). Do usunięcia, gdy stany poda sieć (E3-04),
- * razem z regułami atrapy w layout.css.
- * @param {HTMLElement} container
- * @param {'host' | 'guest'} role
- * @param {(state: string) => void} onSelect
- * @returns {{ destroy: () => void }}
- */
-export function createStatusDemo(container, role, onSelect) {
-  const bar = document.createElement('div');
-  bar.className = 'status-demo';
-  bar.setAttribute('aria-label', 'Atrapa stanów połączenia');
-  for (const state of STATUS_STATES) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'button button--small';
-    button.dataset.state = state;
-    button.textContent = statusLabel(role, state);
-    bar.append(button);
-  }
-  const handleClick = (event) => {
-    const state = event.target.closest('button')?.dataset.state;
-    if (state) onSelect(state);
-  };
-  bar.addEventListener('click', handleClick);
-  container.append(bar);
+/** Działania, które komunikat może zaproponować; co robią, podaje wywołujący (app.js). */
+export const NOTICE_ACTIONS = Object.freeze({
+  retry: 'Spróbuj ponownie',
+  reconnect: 'Połącz ponownie',
+  'change-code': 'Wpisz inny kod',
+  reload: 'Odśwież stronę',
+});
 
-  // Pasek ma własny pas u dołu ekranu: klasa i zmienna mówią widokom (layout.css), o ile odsunąć
-  // treść, zamiast chować ją pod przyciskami. Pas zależy od tego, w ilu rzędach mieszczą się przyciski.
-  const root = document.documentElement;
-  const reserveSpace = () => {
-    const band = bar.offsetHeight + parseFloat(getComputedStyle(bar).bottom);
-    root.style.setProperty('--status-demo-space', `${Math.ceil(band)}px`);
-  };
-  reserveSpace();
-  const resizeObserver = new ResizeObserver(reserveSpace);
-  resizeObserver.observe(bar);
-  root.classList.add('has-status-demo');
+// Komunikaty dla kodów błędów z network.js (i stanu `disconnected`): co się stało, co można zrobić
+// i które działania mają sens — pierwsze jest główne. Najpierw wersja dla roli, potem wspólna;
+// nieznany kod dostaje komunikat `internal`.
+const NOTICES = Object.freeze({
+  common: {
+    signaling: {
+      title: 'Brak połączenia z serwerem',
+      text: 'Sprawdź, czy masz internet, i spróbuj ponownie.',
+      actions: ['retry'],
+    },
+    library: {
+      title: 'Nie udało się wczytać połączenia',
+      text: 'Odśwież stronę. Jeśli to nie pomoże, sprawdź internet.',
+      actions: ['reload'],
+    },
+    unsupported: {
+      title: 'Ta przeglądarka nie obsługuje połączeń',
+      text: 'Otwórz stronę w aktualnym Chrome albo Edge.',
+      actions: [],
+    },
+    'p2p-failed': {
+      title: 'Sieć blokuje połączenie',
+      text:
+        'Urządzenia nie mogą się połączyć — tak bywa w sieciach firmowych i publicznym Wi-Fi. ' +
+        'Spróbuj innej sieci, np. danych komórkowych zamiast Wi-Fi.',
+      actions: ['retry'],
+    },
+    protocol: {
+      title: 'Różne wersje aplikacji',
+      text: 'Odśwież stronę na obu urządzeniach, żeby miały tę samą wersję.',
+      actions: ['reload'],
+    },
+    internal: {
+      title: 'Coś poszło nie tak',
+      text: 'Spróbuj ponownie. Jeśli błąd wraca, odśwież stronę.',
+      actions: ['retry'],
+    },
+  },
+  host: {
+    signaling: {
+      title: 'Pokój nie powstał',
+      text: 'Brak połączenia z serwerem. Sprawdź, czy masz internet, i spróbuj ponownie.',
+      actions: ['retry'],
+    },
+    'room-code-taken': {
+      title: 'Pokój nie powstał',
+      text: 'Nie udało się zarezerwować kodu pokoju. Spróbuj ponownie.',
+      actions: ['retry'],
+    },
+  },
+  guest: {
+    'invalid-code': {
+      title: 'To nie jest kod pokoju',
+      text: 'Kod ma 4 znaki — przepisz go z ekranu hosta.',
+      actions: ['change-code'],
+    },
+    'room-not-found': {
+      title: 'Nie ma takiego pokoju',
+      text: 'Sprawdź kod na ekranie hosta. Jeśli host zamknął kartę, poproś o nowy kod.',
+      actions: ['retry', 'change-code'],
+    },
+    'room-busy': {
+      title: 'Pokój jest zajęty',
+      text: 'Ktoś inny już rysuje w tym pokoju — w pokoju jest miejsce dla jednego gościa.',
+      actions: ['retry', 'change-code'],
+    },
+    handshake: {
+      title: 'Host nie odpowiada',
+      text: 'Połączenie powstało, ale host nie odpowiedział. Spróbuj ponownie za chwilę.',
+      actions: ['retry'],
+    },
+    'room-closed': {
+      title: 'Host zamknął pokój',
+      text: 'Jeśli chcecie rysować dalej, poproś hosta o nowy kod.',
+      actions: ['change-code'],
+    },
+    disconnected: {
+      title: 'Połączenie zerwane',
+      text: 'Rysunek został na tym urządzeniu. Połącz się ponownie, a host znowu go zobaczy.',
+      actions: ['reconnect'],
+    },
+  },
+});
+
+/**
+ * Komunikat dla kodu błędu połączenia, z przyciskami gotowymi dla createNotice().show().
+ * @param {'host' | 'guest'} role
+ * @param {string} code kod błędu z network.js albo `disconnected`
+ * @param {Partial<Record<keyof typeof NOTICE_ACTIONS, () => void>>} [handlers] co robią działania;
+ *   działanie bez obsługi nie dostaje przycisku
+ * @returns {{ title: string, text: string, actions: Array<{ label: string, onSelect: () => void, primary: boolean }> }}
+ */
+export function connectionNotice(role, code, handlers = {}) {
+  const own = NOTICES[role];
+  if (!own) throw new Error(`Nieznana rola „${role}”`);
+  let notice;
+  if (typeof code === 'string' && Object.hasOwn(own, code)) notice = own[code];
+  else if (typeof code === 'string' && Object.hasOwn(NOTICES.common, code)) notice = NOTICES.common[code];
+  else {
+    logger.warn('status', `Brak komunikatu dla „${code}” — pokazuję ogólny.`);
+    notice = NOTICES.common.internal;
+  }
+  const actions = notice.actions
+    .filter((key) => typeof handlers[key] === 'function')
+    .map((key, index) => ({ label: NOTICE_ACTIONS[key], onSelect: handlers[key], primary: index === 0 }));
+  return { title: notice.title, text: notice.text, actions };
+}
+
+/**
+ * Komunikat z przyciskami (np. „Spróbuj ponownie”). Ukryty, dopóki ktoś go nie pokaże.
+ * @returns {{
+ *   element: HTMLElement,
+ *   show: (notice: { title: string, text: string,
+ *     actions?: Array<{ label: string, onSelect: () => void, primary?: boolean }> }) => void,
+ *   hide: () => void,
+ * }}
+ */
+export function createNotice() {
+  const element = document.createElement('div');
+  element.className = 'notice';
+  // role="alert": czytnik ekranu odczyta komunikat od razu, bo zmienia on to, co użytkownik może zrobić.
+  element.setAttribute('role', 'alert');
+  element.hidden = true;
+  element.innerHTML = `
+    <p class="notice__title"></p>
+    <p class="notice__text"></p>
+    <div class="notice__actions"></div>`;
+  const title = element.querySelector('.notice__title');
+  const text = element.querySelector('.notice__text');
+  const actionsRow = element.querySelector('.notice__actions');
+  let actions = [];
+
+  // Jeden nasłuchiwacz na cały komunikat: przyciski powstają przy każdym pokazaniu od nowa.
+  element.addEventListener('click', (event) => {
+    const index = event.target.closest('button')?.dataset.action;
+    if (index !== undefined) actions[Number(index)]?.onSelect();
+  });
 
   return {
-    destroy() {
-      resizeObserver.disconnect();
-      root.classList.remove('has-status-demo');
-      root.style.removeProperty('--status-demo-space');
-      bar.removeEventListener('click', handleClick);
-      bar.remove();
+    element,
+    show(notice) {
+      title.textContent = notice.title;
+      text.textContent = notice.text;
+      actions = notice.actions ?? [];
+      actionsRow.replaceChildren(
+        ...actions.map((action, index) => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = `button button--small${action.primary ? ' button--primary' : ''}`;
+          button.dataset.action = String(index);
+          button.textContent = action.label;
+          return button;
+        }),
+      );
+      actionsRow.hidden = actions.length === 0;
+      element.hidden = false;
+    },
+    hide() {
+      element.hidden = true;
+      actions = [];
+      actionsRow.replaceChildren();
     },
   };
 }

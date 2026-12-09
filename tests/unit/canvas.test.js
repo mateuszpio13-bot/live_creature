@@ -12,11 +12,11 @@ function recordingContext() {
   return { ctx, calls };
 }
 
-const STYLE = { color: '#123456', lineWidth: 12 };
+const STYLE = { color: '#123456' };
 
 test('kreski rysunku trafiają na płótno jako gładkie krzywe, przeskalowane do rozmiaru kartki', () => {
   const { ctx, calls } = recordingContext();
-  const drawing = { width: 2000, height: 1000, strokes: [{ points: [0, 0, 100, 50, 200, 0] }] };
+  const drawing = { width: 2000, height: 1000, strokes: [{ points: [0, 0, 100, 50, 200, 0], lineWidth: 12 }] };
   drawStrokes(ctx, drawing, { width: 400, height: 200 }, STYLE);
   assert.deepEqual(calls, [
     ['save'],
@@ -38,15 +38,31 @@ test('kreski rysunku trafiają na płótno jako gładkie krzywe, przeskalowane d
 
 test('kreska z jednym punktem to koło o średnicy grubości linii', () => {
   const { ctx, calls } = recordingContext();
-  drawStrokes(ctx, { width: 1000, height: 1000, strokes: [{ points: [30, 40] }] }, { width: 100, height: 100 }, STYLE);
+  drawStrokes(ctx, { width: 1000, height: 1000, strokes: [{ points: [30, 40], lineWidth: 12 }] }, { width: 100, height: 100 }, STYLE);
   assert.deepEqual(calls.slice(3, 6), [['beginPath'], ['arc', 30, 40, 6, 0, 2 * Math.PI], ['fill']]);
   assert.equal(ctx.fillStyle, '#123456');
+});
+
+test('każda kreska ma swoją grubość z rysunku (K-1)', () => {
+  const { ctx, calls } = recordingContext();
+  // Grubość w chwili rysowania kreski, a nie ostatnia ustawiona.
+  ctx.stroke = () => calls.push(['stroke', ctx.lineWidth]);
+  const strokes = [
+    { points: [0, 0, 10, 10], lineWidth: 4 },
+    { points: [50, 50], lineWidth: 20 },
+    { points: [20, 0, 30, 10], lineWidth: 9.5 },
+  ];
+  drawStrokes(ctx, { width: 1000, height: 1000, strokes }, { width: 100, height: 100 }, STYLE);
+  assert.deepEqual(
+    calls.filter(([name]) => name === 'stroke' || name === 'arc'),
+    [['stroke', 4], ['arc', 50, 50, 10, 0, 2 * Math.PI], ['stroke', 9.5]],
+  );
 });
 
 test('kartka o innym kształcie niż płótno jest wpisana i wyśrodkowana, a nie rozciągnięta', () => {
   const { ctx, calls } = recordingContext();
   // Kartka pionowa 1:2 na poziomej scenie 400×200: skala z wysokości, wolne miejsce po bokach.
-  drawStrokes(ctx, { width: 1000, height: 2000, strokes: [{ points: [0, 0] }] }, { width: 400, height: 200 }, STYLE);
+  drawStrokes(ctx, { width: 1000, height: 2000, strokes: [{ points: [0, 0], lineWidth: 12 }] }, { width: 400, height: 200 }, STYLE);
   assert.deepEqual(calls.slice(1, 3), [['translate', 150, 0], ['scale', 0.1, 0.1]]);
 });
 

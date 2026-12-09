@@ -1,0 +1,44 @@
+{
+  "signaling": true,
+  "prelude": "/* Gość to ramka <iframe> na stronie hosta: ta sama karta, więc narzędzie widzi błędy konsoli i żądań obu stron. Ramki dzielą z hostem sessionStorage, dlatego „nowe urządzenie” zaczyna od usunięcia zapamiętanego guestId. */ window.GUEST_ID_KEY = 'live-creature.guestId'; window.waitUntil = (check, what, ms = 12000) => new Promise((done, fail) => { const start = Date.now(); const tick = () => { let ok = false; try { ok = check(); } catch {} if (ok) done(Date.now() - start); else if (Date.now() - start > ms) fail(new Error('nie doczekałem się: ' + what)); else setTimeout(tick, 100); }; tick(); }); window.hostState = () => document.querySelector('.host__status [role=status]')?.dataset.state; window.guestDoc = (name) => document.querySelector('iframe[name=\"' + name + '\"]')?.contentDocument; window.guestState = (name) => guestDoc(name)?.querySelector('.guest__status [role=status]')?.dataset.state; window.noticeTitle = (doc) => doc?.querySelector('.notice:not([hidden]) .notice__title')?.textContent ?? null; window.openGuest = (name, code, slot) => { sessionStorage.removeItem(GUEST_ID_KEY); const f = document.createElement('iframe'); f.name = name; f.src = './?room=' + code; f.style.cssText = 'position:fixed;bottom:0;right:' + slot * 370 + 'px;width:360px;height:620px;border:0;z-index:10'; document.body.append(f); }; window.closeGuest = (name) => document.querySelector('iframe[name=\"' + name + '\"]').remove();",
+  "steps": [
+    {
+      "label": "zły kod w linku gościa → ekran startowy do poprawienia",
+      "viewport": "desktop",
+      "goto": "./?room=TEST",
+      "eval": "(() => { const i = document.querySelector('.start__code'); if (!i || i.value !== 'TEST' || i.getAttribute('aria-invalid') !== 'true') throw new Error('brak ekranu startowego z kodem do poprawienia'); if (location.search) throw new Error('adres nadal ma ' + location.search); return document.querySelector('.start__hint').textContent; })()"
+    },
+    {
+      "label": "host tworzy pokój",
+      "goto": "./",
+      "eval": "(async () => { document.querySelector('.start__create').click(); const ms = await waitUntil(() => hostState() === 'waiting', 'pokoju hosta'); window.roomCode = document.querySelector('.room__code').textContent; return 'pokój ' + roomCode + ' po ' + ms + ' ms'; })()"
+    },
+    {
+      "label": "gość z kodem pokoju, którego nie ma",
+      "eval": "(async () => { const other = roomCode === 'K7QM' ? 'K7QP' : 'K7QM'; openGuest('g0', other, 0); await waitUntil(() => guestState('g0') === 'error', 'błędu u gościa'); const title = noticeTitle(guestDoc('g0')); if (title !== 'Nie ma takiego pokoju') throw new Error('komunikat: ' + title); if (hostState() !== 'waiting') throw new Error('host: ' + hostState()); closeGuest('g0'); return other + ': ' + title; })()"
+    },
+    {
+      "label": "gość dołącza",
+      "eval": "(async () => { openGuest('g1', roomCode, 0); const ms = await waitUntil(() => guestState('g1') === 'connected' && hostState() === 'connected', 'połączenia'); if (noticeTitle(document) || noticeTitle(guestDoc('g1'))) throw new Error('komunikat przy połączeniu'); return 'obie strony połączone po ' + ms + ' ms'; })()",
+      "shot": "joining-connected"
+    },
+    {
+      "label": "drugi gość: pokój zajęty",
+      "eval": "(async () => { openGuest('g2', roomCode, 1); await waitUntil(() => guestState('g2') === 'error', 'odmowy u drugiego gościa'); const title = noticeTitle(guestDoc('g2')); if (title !== 'Pokój jest zajęty') throw new Error('komunikat: ' + title); if (hostState() !== 'connected' || guestState('g1') !== 'connected') throw new Error('pierwszy gość stracił połączenie'); return title + '; pierwszy gość nadal połączony'; })()",
+      "shot": "joining-busy"
+    },
+    {
+      "label": "gość wychodzi (zamyka kartę) → host czeka na gościa",
+      "eval": "(async () => { closeGuest('g2'); closeGuest('g1'); const ms = await waitUntil(() => hostState() === 'waiting', 'powrotu hosta do czekania'); return 'host czeka po ' + ms + ' ms'; })()"
+    },
+    {
+      "label": "nowy gość po wyjściu poprzedniego",
+      "eval": "(async () => { openGuest('g3', roomCode, 0); const ms = await waitUntil(() => guestState('g3') === 'connected' && hostState() === 'connected', 'połączenia nowego gościa'); return 'połączony po ' + ms + ' ms'; })()"
+    },
+    {
+      "label": "host wychodzi z pokoju („Wstecz”) → gość: pokój zamknięty",
+      "eval": "(async () => { history.back(); await waitUntil(() => document.querySelector('.start__create'), 'ekranu startowego hosta'); await waitUntil(() => noticeTitle(guestDoc('g3')) === 'Host zamknął pokój', 'komunikatu o zamknięciu u gościa'); return 'gość: ' + noticeTitle(guestDoc('g3')) + ' (stan ' + guestState('g3') + ')'; })()",
+      "shot": "joining-room-closed"
+    }
+  ]
+}

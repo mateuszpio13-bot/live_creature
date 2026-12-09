@@ -26,9 +26,94 @@ export const APP_CONFIG = Object.freeze({
     // Najmniejszy odstęp kolejnych punktów kreski, w pikselach ekranu (CSS): gęstsze punkty niosą głównie
     // drgania palca i dane do przesłania. Dwa piksele to mniej niż grubość kreski, więc kształt zostaje.
     minPointSpacingPx: 2,
-    // Grubość kreski w jednostkach rysunku, a nie w pikselach: wygląda tak samo u gościa i u hosta.
-    // Na małym telefonie w pionie to ok. 4 px, na kartce w oknie laptopa ok. 7 px.
-    lineWidth: 12,
+    // Grubość kreski w jednostkach rysunku (K-1), zapisana w każdej kresce: host rysuje ją tak jak gość,
+    // niezależnie od swojego ekranu. Kreska bez grubości (rysunek sprzed E3-09) ma 12 — tyle miała wtedy każda.
+    defaultLineWidth: 12,
+    // Granice grubości. Dolna: pióro na bardzo dużej kartce gościa nie znika u hosta na mniejszej kartce
+    // (3 jednostki to 1,5 px na kartce o krótszym boku 500 px). Górna: grube pióro na małej kartce telefonu
+    // w poziomie nie zalewa rysunku.
+    minLineWidth: 3,
+    maxLineWidth: 40,
+    // Pióro gościa (E3-09, decyzja użytkownika): trzy grubości w jednostkach rysunku, czyli ta sama
+    // grubość względem kartki na każdym ekranie. 7 to „złoty środek” z testu na komputerze (najcieńsze),
+    // 12 — z testu na telefonie (najgrubsze), 9,5 — pośrodku.
+    penLineWidths: Object.freeze({ thin: 7, medium: 9.5, thick: 12 }),
+    defaultPen: 'medium',
+    // Promień gumki w jednostkach rysunku (E3-10), zależnie od wskaźnika. Palcem 40: na kartce telefonu
+    // (krótszy bok ok. 340 px) koło o średnicy ok. 27 px — mniej więcej tyle, ile przykrywa opuszek palca.
+    // Myszą i rysikiem dwa razy mniej (decyzja użytkownika po teście na komputerze): wskazują dokładnie,
+    // a kartka na ekranie komputera jest większa. Nieznany rodzaj wskaźnika — jak palec.
+    eraserRadius: Object.freeze({ touch: 40, mouse: 20, pen: 20 }),
+  }),
+  room: Object.freeze({
+    // Kod przepisuje człowiek z ekranu hosta, więc jest krótki. Ponad 200 tysięcy kombinacji wystarcza:
+    // pokój żyje tylko w czasie sesji (D-05), a kod to wygoda, nie zabezpieczenie (§1.2).
+    codeLength: 4,
+    // Bez par mylących się znaków (0/O, 1/I, 2/Z, 5/S) oraz bez samogłosek i cyfr czytanych jak
+    // samogłoski (3 = E, 4 = A): losowy kod nie złoży się w słowo, także wulgarne. Same wielkie litery,
+    // bo kod jest ujednolicany do nich.
+    codeAlphabet: '6789BCDFGHJKLMNPQRTVWX',
+    // Jak długo przycisk „Kopiuj” pokazuje wynik („Skopiowano”): dość, żeby zauważyć, a potem przycisk
+    // znowu mówi, co robi — kolejne kliknięcie to kolejne kopiowanie.
+    copyFeedbackMs: 2000,
+    // Poziom korekcji błędów QR: M odtworzy kod z ok. 15% uszkodzonych pól (odblask na ekranie, krzywe
+    // zdjęcie), a link pokoju mieści się wciąż w małej wersji, więc pola są duże i kod skanuje się z daleka.
+    qrErrorCorrection: 'M',
+    // Jasny margines wokół QR w polach kodu: norma wymaga czterech — bez niego ciemne tło panelu
+    // zlewa się z kodem i aparaty go nie znajdują.
+    qrQuietZone: 4,
+  }),
+  network: Object.freeze({
+    // Największa ramka kanału danych. Chrome przyjmuje do 256 KiB, ale kanał jest uporządkowany:
+    // duża ramka zatrzymuje wszystkie następne, więc kreski na żywo czekałyby za migawką. 16 KiB
+    // to też bezpieczna granica między przeglądarkami. Tekst protokołu to ASCII: znak = bajt.
+    maxFrameBytes: 16 * 1024,
+    // Największa wiadomość składana z części — chroni pamięć odbiorcy. Największy rysunek w limitach
+    // z `drawing` ma w JSON ok. 325 KiB (test protokołu go buduje).
+    maxMessageBytes: 512 * 1024,
+    // Serwer sygnalizacji: darmowy publiczny serwer PeerJS (D-07, D-11). Pośredniczy tylko przy zestawianiu
+    // połączenia; rysunek płynie potem bezpośrednio między urządzeniami albo przez przekaźnik TURN.
+    signaling: Object.freeze({ host: '0.peerjs.com', port: 443, secure: true, path: '/', key: 'peerjs' }),
+    // STUN (Google) pozwala urządzeniu poznać swój publiczny adres. Darmowy TURN projektu PeerJS przekazuje
+    // dane, gdy sieć blokuje połączenie bezpośrednie — wybór użytkownika z E3-03, bez kosztów (D-07).
+    // Kanał jest szyfrowany od końca do końca, więc przekaźnik nie odczyta rysunku. Hasło TURN jest publiczne
+    // (to wartości domyślne biblioteki), a nie sekret aplikacji.
+    iceServers: Object.freeze([
+      Object.freeze({ urls: 'stun:stun.l.google.com:19302' }),
+      Object.freeze({
+        urls: Object.freeze(['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478']),
+        username: 'peerjs',
+        credential: 'peerjsp',
+      }),
+    ]),
+    // Identyfikator hosta na wspólnym serwerze sygnalizacji to przedrostek i kod pokoju: kody innych
+    // aplikacji korzystających z tego serwera nie trafią w nasze pokoje.
+    peerIdPrefix: 'live-creature-',
+    // Rejestracja na serwerze sygnalizacji to zwykle ułamek sekundy; dłużej znaczy, że serwer jest nieosiągalny.
+    signalingTimeoutMs: 10_000,
+    // Otwarcie połączenia. Brak pokoju serwer zgłasza od razu (w teście ok. 50 ms), więc ten czas dostają
+    // próby połączenia bezpośredniego i przez przekaźnik. Po nim uznajemy, że sieć blokuje połączenie.
+    connectTimeoutMs: 20_000,
+    // Najwięcej losowań kodu, gdy wylosowany jest zajęty na serwerze. Przy ponad 200 tysiącach kodów
+    // kilka kolizji z rzędu znaczy, że zawodzi coś innego — lepiej pokazać błąd, niż próbować bez końca.
+    maxRoomCodeAttempts: 5,
+    // Powitanie po otwarciu połączenia (hello → welcome albo reject) to jedna wymiana wiadomości.
+    handshakeTimeoutMs: 5_000,
+    // Odstęp między wysłaniem pożegnania lub odmowy a zamknięciem połączenia: PeerJS zamyka całe połączenie
+    // WebRTC od razu, więc wiadomość wysłana tuż przed zamknięciem mogłaby nie dojść.
+    closeLingerMs: 500,
+    // Paczki punktów (transport-queue.js): pierwsza zmiana po przerwie wychodzi od razu, a w trakcie
+    // rysowania najwyżej jedna paczka na ten czas — 25 wiadomości na sekundę zamiast jednej na każdy ruch
+    // palca (60–120 na sekundę). Średnio 20 ms czekania to mniej niż jedna klatka obrazu u hosta.
+    pointBatchMs: 40,
+    // Kontrola przepływu: gdy w kanale czeka więcej niż tyle bajtów, nowe paczki czekają u gościa i łączą się
+    // w większe. Kreska z kilku sekund to kilka KiB, więc taki zapas znaczy, że łącze nie nadąża — a dokładanie
+    // do kanału tylko wydłużałoby opóźnienie rysunku u hosta.
+    sendHighWaterBytes: 64 * 1024,
+    // Przepełnienie: tyle zaległych zmian (początek, paczka punktów, koniec, cofnięcie) zastępuje jedna migawka
+    // rysunku — kolejka nie rośnie bez końca, a host i tak dostaje dokładnie to, co ma gość. Kilkaset zmian
+    // to kilkadziesiąt kresek narysowanych, gdy łącze stało.
+    maxPendingChanges: 300,
   }),
   dialog: Object.freeze({
     // Stuknięcie w tło zamyka okno potwierdzenia dopiero po tym czasie od otwarcia. Drugie stuknięcie

@@ -28,11 +28,12 @@ export function backingSize(cssWidth, cssHeight, dpr) {
  * Rysuje kreski rysunku (K-1) na kontekście ustawionym w pikselach CSS (jak w `draw` z createCanvas).
  * Kartka jest wpisana w obszar `size` z zachowaniem proporcji i wyśrodkowana: na scenie hosta o innym
  * kształcie rysunek nie jest rozciągany. U gościa płótno ma już proporcje kartki, więc kartka wypełnia
- * je całe — tak, jak wejście wskaźnika przelicza położenie. Kreski są gładkimi krzywymi (smoothing.js).
+ * je całe — tak, jak wejście wskaźnika przelicza położenie. Kreski są gładkimi krzywymi (smoothing.js),
+ * każda swoją grubością z K-1 (w jednostkach rysunku, więc skaluje się razem z kartką).
  * @param {CanvasRenderingContext2D} ctx
- * @param {{ width: number, height: number, strokes: ReadonlyArray<{ points: ReadonlyArray<number> }> }} drawing
+ * @param {{ width: number, height: number, strokes: ReadonlyArray<{ points: ReadonlyArray<number>, lineWidth: number }> }} drawing
  * @param {{ width: number, height: number }} size
- * @param {{ color: string, lineWidth: number }} style grubość w jednostkach rysunku
+ * @param {{ color: string }} style
  */
 export function drawStrokes(ctx, drawing, size, style) {
   const { strokes } = drawing;
@@ -43,19 +44,19 @@ export function drawStrokes(ctx, drawing, size, style) {
   ctx.scale(scale, scale);
   ctx.strokeStyle = style.color;
   ctx.fillStyle = style.color;
-  ctx.lineWidth = style.lineWidth;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   // Pętle po indeksach, bez tworzenia obiektów: na hoście to samo rysowanie pójdzie w każdej klatce (§4.4).
   for (let s = 0; s < strokes.length; s += 1) {
-    const { points } = strokes[s];
+    const { points, lineWidth } = strokes[s];
     ctx.beginPath();
     if (points.length === 2) {
       // Kropka (np. oko): odcinek zerowej długości nie w każdej przeglądarce dostaje okrągłe
       // zakończenie, więc rysujemy koło wprost.
-      ctx.arc(points[0], points[1], style.lineWidth / 2, 0, 2 * Math.PI);
+      ctx.arc(points[0], points[1], lineWidth / 2, 0, 2 * Math.PI);
       ctx.fill();
     } else {
+      ctx.lineWidth = lineWidth;
       traceSmoothPath(ctx, points);
       ctx.stroke();
     }

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { APP_CONFIG } from '../../src/config/app-config.js';
 import { attachPointerInput } from '../../src/drawing/input.js';
 import { createDrawing, sheetFrame } from '../../src/drawing/strokes.js';
 
@@ -24,13 +25,13 @@ function pointer(type, x, y, extra = {}) {
   return Object.assign(new Event(type), { pointerId: 1, button: 0, clientX: 10 + x, clientY: 20 + y, ...extra });
 }
 
-function setup() {
+function setup(options) {
   const element = new FakeSheet();
   const drawing = createDrawing();
   drawing.setSheet(sheetFrame(2, 1));
   const changes = [];
   drawing.subscribe((change) => changes.push(change.type));
-  const input = attachPointerInput(element, drawing);
+  const input = attachPointerInput(element, drawing, options);
   const send = (type, x, y, extra) => element.dispatchEvent(pointer(type, x, y, extra));
   const points = () => drawing.strokes.map((stroke) => stroke.points);
   return { element, drawing, changes, input, send, points };
@@ -44,6 +45,27 @@ test('przeciągnięcie tworzy kreskę w jednostkach rysunku i przechwytuje wska�
   send('pointerup', 30, 50);
   assert.deepEqual(points(), [[100, 100, 200, 150, 300, 500]]);
   assert.deepEqual(changes, ['stroke-start', 'stroke-points', 'stroke-points', 'stroke-end']);
+});
+
+test('grubość pióra trafia do kreski, czytana na początku kreski', () => {
+  let pen = 7;
+  const { drawing, element, send } = setup({ lineWidth: () => pen });
+  send('pointerdown', 0, 0);
+  pen = 12; // zmiana pióra w trakcie kreski dotyczy dopiero następnej
+  send('pointermove', 10, 0);
+  send('pointerup', 10, 0);
+  // Grubość jest w jednostkach rysunku, więc kartka innej wielkości na ekranie jej nie zmienia.
+  element.rect = { left: 10, top: 20, width: 400, height: 200 };
+  send('pointerdown', 50, 50, { pointerId: 2 });
+  send('pointerup', 50, 50, { pointerId: 2 });
+  assert.deepEqual(drawing.strokes.map((stroke) => stroke.lineWidth), [7, 12]);
+});
+
+test('bez pióra kreska ma grubość domyślną modelu', () => {
+  const { drawing, send } = setup();
+  send('pointerdown', 0, 0);
+  send('pointerup', 0, 0);
+  assert.equal(drawing.strokes[0].lineWidth, APP_CONFIG.drawing.defaultLineWidth);
 });
 
 test('kolejne przeciągnięcia dają kolejne kreski', () => {
@@ -226,4 +248,88 @@ test('zniszczenie w trakcie kreski kończy ją i odpina nasłuch', () => {
   send('pointermove', 10, 0);
   send('pointerdown', 50, 50);
   assert.deepEqual(points(), [[0, 0]]);
+});
+
+// --- Gumka (E3-10) ---
+
+/** Gumka zapisująca wywołania; włączona, dopóki `on` jest prawdą. */
+function recordingEraser() {
+  const calls = [];
+  const types = [];
+  const eraser = {
+    on: true,
+    active: () => eraser.on,
+    along: (path, pointerType) => {
+      calls.push(path);
+      types.push(pointerType);
+    },
+    end: () => calls.push('end'),
+  };
+  return { eraser, calls, types };
+}
+
+test('z gumką ruch podaje drogę gumki odcinkami, w jednostkach rysunku, zamiast kreski', () => {
+  const { eraser, calls } = recordingEraser();
+  const { element, drawing, send } = setup({ eraser });
+  send('pointerdown', 10, 10);
+  assert.deepEqual([...element.captured], [1], 'przechwycenie jak przy piórze');
+  send('pointermove', 20, 15);
+  send('pointermove', 20.5, 15); // bliżej niż próg próbkowania — pominięty
+  send('pointerup', 30, 50);
+  assert.deepEqual(calls, [[100, 100, 100, 100], [100, 100, 200, 150], [200, 150, 300, 500], 'end']);
+  assert.equal(drawing.isEmpty, true, 'gumka nie rysuje');
+});
+
+test('gumka dostaje rodzaj wskaźnika przy każdym ruchu — od niego zależy jej rozmiar', () => {
+  const { eraser, types } = recordingEraser();
+  const { send } = setup({ eraser });
+  send('pointerdown', 10, 10, { pointerType: 'mouse' });
+  send('pointermove', 30, 10, { pointerType: 'mouse' });
+  send('pointerup', 50, 10, { pointerType: 'mouse' });
+  send('pointerdown', 10, 50, { pointerId: 2, pointerType: 'touch' });
+  send('pointerup', 30, 50, { pointerId: 2, pointerType: 'touch' });
+  assert.deepEqual(types, ['mouse', 'mouse', 'mouse', 'touch', 'touch']);
+});
+
+test('wybór gumki czytany przy dotknięciu: zmiana w trakcie ruchu dotyczy następnego', () => {
+  const { eraser, calls } = recordingEraser();
+  const { drawing, send } = setup({ eraser });
+  send('pointerdown', 0, 0);
+  eraser.on = false;
+  send('pointermove', 10, 0);
+  send('pointerup', 20, 0);
+  assert.equal(calls.length, 4, 'całe przeciągnięcie było starciem');
+  assert.equal(drawing.isEmpty, true);
+  send('pointerdown', 0, 50, { pointerId: 2 });
+  send('pointerup', 10, 50, { pointerId: 2 });
+  assert.equal(drawing.strokes.length, 1, 'następne przeciągnięcie rysuje');
+  assert.equal(calls.length, 4);
+});
+
+test('anulowanie, utrata przechwycenia i zniszczenie kończą starcie', () => {
+  for (const interrupt of ['pointercancel', 'lostpointercapture', 'destroy']) {
+    const { eraser, calls } = recordingEraser();
+    const { input, send } = setup({ eraser });
+    send('pointerdown', 10, 10);
+    send('pointermove', 30, 10);
+    if (interrupt === 'destroy') input.destroy();
+    else send(interrupt, 0, 0);
+    assert.deepEqual(calls.at(-1), 'end', interrupt);
+    assert.equal(calls.filter((call) => call === 'end').length, 1, `${interrupt}: jeden koniec`);
+    assert.equal(calls.length, 3, `${interrupt}: bez odcinka do położenia z przerwania`);
+  }
+});
+
+test('gumka na kartce bez rozmiaru nic nie robi; drugi palec nie ściera równolegle', () => {
+  const { eraser, calls } = recordingEraser();
+  const { element, send } = setup({ eraser });
+  element.rect = { left: 10, top: 20, width: 0, height: 0 };
+  send('pointerdown', 0, 0);
+  send('pointerup', 0, 0);
+  assert.deepEqual(calls, []);
+  element.rect = { left: 10, top: 20, width: 200, height: 100 };
+  send('pointerdown', 0, 0, { pointerType: 'touch', isPrimary: true });
+  send('pointerdown', 50, 50, { pointerId: 2, pointerType: 'touch', isPrimary: false });
+  send('pointermove', 60, 50, { pointerId: 2 });
+  assert.deepEqual(calls, [[0, 0, 0, 0]]);
 });

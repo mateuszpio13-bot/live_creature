@@ -4,7 +4,7 @@ import { APP_CONFIG } from '../../src/config/app-config.js';
 import { DRAWING_VERSION, createDrawing, sheetFrame, validateSnapshot } from '../../src/drawing/strokes.js';
 
 const { shortSide, minAspect, maxAspect } = APP_CONFIG.sheet;
-const { maxStrokes, maxPoints } = APP_CONFIG.drawing;
+const { maxStrokes, maxPoints, defaultLineWidth, minLineWidth, maxLineWidth } = APP_CONFIG.drawing;
 
 /** Rysunek z zapisem wszystkich zdarzeń. */
 function recorded() {
@@ -21,7 +21,7 @@ function validSnapshot() {
     width: 1000,
     height: 1500,
     strokes: [
-      { id: 1, points: [10, 20, 30, 40] },
+      { id: 1, points: [10, 20, 30, 40], lineWidth: 6.5 },
       { id: 4, points: [0, 1500], role: 'eye' },
     ],
   };
@@ -57,12 +57,12 @@ test('kreski dostają kolejne identyfikatory, a punkty trafiają do właściwej 
   const first = drawing.beginStroke(10, 20);
   assert.equal(drawing.addPoint(first, 30, 40), true);
   assert.equal(drawing.endStroke(first), true);
-  const second = drawing.beginStroke(50, 60, 'eye');
+  const second = drawing.beginStroke(50, 60, { lineWidth: 20, role: 'eye' });
   assert.equal(first, 1);
   assert.equal(second, 2);
   assert.deepEqual(drawing.snapshot().strokes, [
-    { id: 1, points: [10, 20, 30, 40] },
-    { id: 2, points: [50, 60], role: 'eye' },
+    { id: 1, points: [10, 20, 30, 40], lineWidth: defaultLineWidth },
+    { id: 2, points: [50, 60], lineWidth: 20, role: 'eye' },
   ]);
   assert.deepEqual(changes, [
     { type: 'stroke-start', id: 1 },
@@ -106,9 +106,34 @@ test('powtórzony punkt i nieprawidłowe dane niczego nie dopisują', () => {
 test('nieprawidłowa rola to błąd programu', () => {
   const drawing = createDrawing();
   for (const role of ['', 'Eye', 'oko!', '<b>', 7, null, 'a'.repeat(APP_CONFIG.drawing.maxRoleLength + 1)]) {
-    assert.throws(() => drawing.beginStroke(1, 1, role), TypeError, String(role));
+    assert.throws(() => drawing.beginStroke(1, 1, { role }), TypeError, String(role));
+  }
+  // Rola jako trzeci argument (dawne API) nie może przejść po cichu.
+  for (const options of ['eye', null, 7, ['eye']]) {
+    assert.throws(() => drawing.beginStroke(1, 1, options), TypeError, String(options));
   }
   assert.equal(drawing.isEmpty, true);
+});
+
+test('grubość kreski: domyślna, zaokrąglona i przycięta do granic jak punkt do kartki', () => {
+  const drawing = createDrawing();
+  const width = (lineWidth) => drawing.getStroke(drawing.beginStroke(1, 1, { lineWidth })).lineWidth;
+  assert.equal(width(undefined), defaultLineWidth);
+  assert.equal(width(8.04), 8);
+  assert.equal(width(minLineWidth - 1), minLineWidth, 'pióro na ogromnej kartce');
+  assert.equal(width(maxLineWidth * 3), maxLineWidth);
+  // Grubość, z której nic nie wynika (np. kartka o zerowym rozmiarze), nie tworzy kreski — jak punkt NaN.
+  for (const bad of [NaN, Infinity, '8', null]) assert.equal(drawing.beginStroke(1, 1, { lineWidth: bad }), null, String(bad));
+  assert.equal(validateSnapshot(drawing.snapshot()), null);
+});
+
+test('migawka bez grubości kreski (sprzed E3-09) wczytuje się z grubością domyślną', () => {
+  const drawing = createDrawing();
+  drawing.load(validSnapshot());
+  assert.deepEqual(
+    drawing.snapshot().strokes.map((stroke) => stroke.lineWidth),
+    [6.5, defaultLineWidth],
+  );
 });
 
 test('rysunek ma limit kresek', () => {
@@ -140,7 +165,7 @@ test('cofnięcie usuwa jedną kreskę, a reszta rysunku zostaje', () => {
   assert.equal(drawing.removeStroke(second), false, 'drugi raz nie ma czego usunąć');
   assert.equal(drawing.removeStroke(999), false);
   assert.deepEqual(changes, [{ type: 'stroke-remove', id: second }]);
-  assert.deepEqual(drawing.snapshot().strokes, [{ id: first, points: [1, 1, 5, 5] }]);
+  assert.deepEqual(drawing.snapshot().strokes, [{ id: first, points: [1, 1, 5, 5], lineWidth: defaultLineWidth }]);
   assert.equal(drawing.getStroke(second), undefined);
   assert.equal(drawing.addPoint(second, 20, 20), false, 'do usuniętej kreski nic się nie dopisze');
   assert.equal(drawing.beginStroke(3, 3), 3, 'identyfikator usuniętej kreski nie wraca');
@@ -153,6 +178,79 @@ test('cofnięcie zwalnia miejsce w limicie punktów', () => {
   assert.equal(drawing.beginStroke(5, 5), null);
   drawing.removeStroke(id);
   assert.notEqual(drawing.beginStroke(5, 5), null);
+});
+
+test('zamiana kresek (gumka): stara znika, kawałki trafiają na koniec jako nowe kreski — zwykłymi zdarzeniami', () => {
+  const { drawing, changes } = recorded();
+  const first = drawing.beginStroke(10, 10, { lineWidth: 7 });
+  drawing.addPoint(first, 200, 10);
+  drawing.addPoint(first, 400, 10);
+  const second = drawing.beginStroke(50, 50, { role: 'eye' });
+  changes.length = 0;
+  const ids = drawing.replaceStrokes([first], [
+    { points: [10, 10, 100.04, 10], lineWidth: 7 },
+    { points: [300, 10, 400, 10, 400, 10], lineWidth: 7 },
+  ]);
+  assert.deepEqual(ids, [3, 4]);
+  assert.deepEqual(drawing.snapshot().strokes, [
+    { id: second, points: [50, 50], lineWidth: defaultLineWidth, role: 'eye' },
+    { id: 3, points: [10, 10, 100, 10], lineWidth: 7 },
+    { id: 4, points: [300, 10, 400, 10], lineWidth: 7 },
+  ]);
+  // Punkty po jednym, jak przy rysowaniu palcem: kolejka wysyłki liczy na to (jedno zdarzenie — jeden punkt).
+  // Powtórzony punkt (400, 10) jest pominięty, jak w addPoint — host nie dostaje duplikatu.
+  assert.deepEqual(changes, [
+    { type: 'stroke-remove', id: first },
+    { type: 'stroke-start', id: 3 },
+    { type: 'stroke-points', id: 3, from: 1 },
+    { type: 'stroke-end', id: 3 },
+    { type: 'stroke-start', id: 4 },
+    { type: 'stroke-points', id: 4, from: 1 },
+    { type: 'stroke-end', id: 4 },
+  ]);
+  // Cofnięcie starcia to zamiana w drugą stronę: kawałki z powrotem na kreskę (z nowym identyfikatorem).
+  assert.deepEqual(drawing.replaceStrokes([3, 4], [{ points: [10, 10, 200, 10, 400, 10], lineWidth: 7 }]), [5]);
+  assert.deepEqual(drawing.strokes.map((stroke) => stroke.id), [second, 5]);
+  assert.deepEqual(drawing.replaceStrokes([second], []), [], 'starcie w całości: samo usunięcie');
+  assert.equal(validateSnapshot(drawing.snapshot()), null);
+});
+
+test('zamiana kresek jest w całości albo wcale', () => {
+  const { drawing, changes } = recorded();
+  const id = drawing.beginStroke(10, 10);
+  drawing.addPoint(id, 20, 20);
+  const before = drawing.snapshot();
+  changes.length = 0;
+  assert.equal(drawing.replaceStrokes([id, 999], [{ points: [1, 1] }]), null, 'jednej z kresek nie ma');
+  assert.equal(drawing.replaceStrokes([id, id], []), null, 'ta sama kreska dwa razy');
+  assert.equal(drawing.replaceStrokes([id], [{ points: [1, 1] }, { points: [2, NaN] }]), null, 'punkt NaN w drugiej kresce');
+  assert.equal(drawing.replaceStrokes([id], [{ points: [1, 1], lineWidth: Infinity }]), null);
+  assert.deepEqual(drawing.snapshot(), before);
+  assert.deepEqual(changes, []);
+  // Zły kształt danych to błąd programu, jak w beginStroke.
+  assert.throws(() => drawing.replaceStrokes(id, []), TypeError);
+  assert.throws(() => drawing.replaceStrokes([id], [{ points: [] }]), TypeError);
+  assert.throws(() => drawing.replaceStrokes([id], [{ points: [1, 2, 3] }]), TypeError);
+  assert.throws(() => drawing.replaceStrokes([id], [[1, 2]]), TypeError);
+  assert.throws(() => drawing.replaceStrokes([id], [{ points: [1, 2], role: 'Oko' }]), TypeError);
+  assert.deepEqual(drawing.snapshot(), before);
+});
+
+test('zamiana kresek pilnuje limitów dla stanu po zamianie', () => {
+  const full = createDrawing();
+  for (let i = 0; i < maxStrokes; i += 1) full.beginStroke(1, 1);
+  const last = full.strokes.at(-1).id;
+  assert.equal(full.replaceStrokes([last], [{ points: [1, 1] }, { points: [2, 2] }]), null, 'o jedną kreskę za dużo');
+  assert.equal(full.strokes.length, maxStrokes);
+  assert.equal(full.replaceStrokes([last], [{ points: [3, 3] }]).length, 1, 'kreska za kreskę mieści się');
+
+  const dense = createDrawing();
+  const id = dense.beginStroke(0, 0);
+  for (let i = 1; i < maxPoints - 1; i += 1) dense.addPoint(id, i % 2, 0);
+  const points = dense.getStroke(id).points.slice();
+  assert.equal(dense.replaceStrokes([id], [{ points }, { points: [5, 5, 6, 6] }]), null, 'o jeden punkt za dużo');
+  assert.equal(dense.replaceStrokes([id], [{ points }, { points: [5, 5] }]).length, 2, 'dokładnie na limicie');
+  assert.equal(validateSnapshot(dense.snapshot()), null);
 });
 
 test('można cofnąć kreskę ze środka rysunku (np. na polecenie z sieci)', () => {
@@ -210,7 +308,7 @@ test('migawka po JSON wczytuje się do innego rysunku bez zmian', () => {
   source.setSheet(sheetFrame(4, 3));
   const id = source.beginStroke(10.25, 20);
   source.addPoint(id, 30, 40);
-  source.beginStroke(5, 5, 'body');
+  source.beginStroke(5, 5, { lineWidth: 4.5, role: 'body' });
   const text = JSON.stringify(source.snapshot());
 
   const { drawing: target, changes } = recorded();
@@ -266,6 +364,11 @@ test('walidacja odrzuca uszkodzone migawki', () => {
     'powtórzony identyfikator': broken((v) => (v.strokes[1].id = 1)),
     'zła rola': broken((v) => (v.strokes[0].role = '<img>')),
     'rola null': broken((v) => (v.strokes[0].role = null)),
+    'grubość poniżej granicy': broken((v) => (v.strokes[0].lineWidth = minLineWidth - 0.1)),
+    'grubość ponad granicę': broken((v) => (v.strokes[0].lineWidth = maxLineWidth + 0.1)),
+    'grubość tekst': broken((v) => (v.strokes[0].lineWidth = '8')),
+    'grubość null': broken((v) => (v.strokes[0].lineWidth = null)),
+    'grubość NaN': broken((v) => (v.strokes[0].lineWidth = NaN)),
     'brak punktów': broken((v) => (v.strokes[0].points = [])),
     'nieparzysta liczba współrzędnych': broken((v) => (v.strokes[0].points = [1, 2, 3])),
     'punkty nie tablica': broken((v) => (v.strokes[0].points = '1,2')),

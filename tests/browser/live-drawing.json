@@ -1,0 +1,303 @@
+{
+  "signaling": true,
+  "prelude": "/* Gość to ramka <iframe> na stronie hosta (jak w joining.json): ta sama karta, więc narzędzie widzi błędy obu stron, a jego mysz trafia do ramki („frame” w kroku). Ramki dzielą z hostem sessionStorage — nowy gość zaczyna od usunięcia guestId. */ window.GUEST_ID_KEY = 'live-creature.guestId'; window.q = (s) => document.querySelector(s); window.waitUntil = (check, what, ms = 12000) => new Promise((done, fail) => { const start = Date.now(); const tick = () => { let ok = false; try { ok = check(); } catch {} if (ok) done(Date.now() - start); else if (Date.now() - start > ms) fail(new Error('nie doczekałem się: ' + what)); else setTimeout(tick, 50); }; tick(); }); window.hostState = () => q('.host__status [role=status]')?.dataset.state; window.guestFrame = () => q('iframe[name=g1]'); window.guestDoc = () => guestFrame()?.contentDocument; window.guestState = () => guestDoc()?.querySelector('.guest__status [role=status]')?.dataset.state; window.openGuest = (code) => { sessionStorage.removeItem(GUEST_ID_KEY); const f = document.createElement('iframe'); f.name = 'g1'; f.src = './?room=' + code; f.style.cssText = 'position:fixed;top:16px;right:16px;width:360px;height:620px;border:0;z-index:10;box-shadow:0 0 0 2px #556'; document.body.append(f); }; /* Porównanie kartek: obie zmniejszone do tej samej siatki (proporcje kartki hosta). Komórka wyraźnie z tuszem po jednej stronie i wyraźnie pusta po drugiej to różnica; krawędzie kresek (wygładzanie) się nie liczą. */ window.hostCanvas = () => q('.host__sheet canvas'); window.guestCanvas = () => guestDoc().querySelector('.guest__sheet canvas'); window.pixels = (canvas, w, h) => { const t = document.createElement('canvas'); t.width = w; t.height = h; const g = t.getContext('2d'); g.drawImage(canvas, 0, 0, w, h); return g.getImageData(0, 0, w, h).data; }; window.compareSheets = () => { const h = hostCanvas(), W = 120, H = Math.round((W * h.height) / h.width); const a = pixels(h, W, H), b = pixels(guestCanvas(), W, H); let ink = 0, hostInk = 0, guestInk = 0, diff = 0; for (let i = 3; i < a.length; i += 4) { if (a[i] > 60) hostInk += 1; if (b[i] > 60) guestInk += 1; if (a[i] > 60 || b[i] > 60) ink += 1; if ((a[i] > 140 && b[i] < 20) || (b[i] > 140 && a[i] < 20)) diff += 1; } return { ink, hostInk, guestInk, diff }; }; /* Tusz w małym otoczeniu punktu kartki (ułamki jej szerokości i wysokości) — na obu kartkach naraz. Odczyt z kopii, nie z płótna aplikacji: wielokrotny odczyt jej płótna przeglądarka zgłasza ostrzeżeniem. */ window.inkAt = (canvas, fx, fy) => { const x = Math.round(fx * canvas.width), y = Math.round(fy * canvas.height), t = document.createElement('canvas'); t.width = 7; t.height = 7; const g = t.getContext('2d'); g.drawImage(canvas, x - 3, y - 3, 7, 7, 0, 0, 7, 7); const d = g.getImageData(0, 0, 7, 7).data; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) return true; return false; }; window.bothInkAt = (fx, fy) => [inkAt(hostCanvas(), fx, fy), inkAt(guestCanvas(), fx, fy)].join('/'); window.sheetsMatch = () => { const { ink, diff } = compareSheets(); return diff === 0; }; window.expectSame = async (what) => { await waitUntil(sheetsMatch, 'tego samego rysunku u hosta (' + what + ')', 3000); return compareSheets(); }; /* Opóźnienie: od puszczenia przycisku myszy u gościa do klatki, w której host ma ten sam rysunek. Uzbrajane krok wcześniej, bo w kroku mysz rusza przed eval. */ window.armSync = () => { const state = (window.sync = { up: null, synced: null }); guestDoc().addEventListener('pointerup', () => { state.up = Date.now(); }, { capture: true, once: true }); const loop = () => { if (state.up !== null && sheetsMatch()) state.synced = Date.now(); else requestAnimationFrame(loop); }; requestAnimationFrame(loop); }; window.syncDelay = async () => { await waitUntil(() => sync.synced !== null, 'rysunku u hosta po puszczeniu myszy', 3000); const ms = sync.synced - sync.up; if (ms > 500) throw new Error('host dogonił gościa dopiero po ' + ms + ' ms'); return ms; }; /* Grubość kreski w pikselach CSS danego płótna: suma pokrycia (alfa) w poziomej linii przez kreskę pionową, w oknie ±20 px wokół fx. */ window.lineThicknessPx = (c, fx, fy) => { const scale = c.width / c.getBoundingClientRect().width, w = c.width, y = Math.round(fy * c.height), x0 = Math.round(fx * w), r = Math.round(20 * scale), t = document.createElement('canvas'); t.width = w; t.height = 1; const g = t.getContext('2d'); g.drawImage(c, 0, y, w, 1, 0, 0, w, 1); const d = g.getImageData(0, 0, w, 1).data; let sum = 0; for (let x = Math.max(0, x0 - r); x < Math.min(w, x0 + r); x += 1) sum += d[x * 4 + 3] / 255; return sum / scale; }; window.hideGuest = () => { const f = guestFrame(); f.style.right = 'auto'; f.style.left = '-5000px'; };",
+  "steps": [
+    {
+      "label": "host tworzy pokój — kartki jeszcze nie ma",
+      "viewport": {
+        "width": 1600,
+        "height": 720,
+        "dpr": 1,
+        "mobile": false
+      },
+      "goto": "./",
+      "eval": "(async () => { q('.start__create').click(); await waitUntil(() => hostState() === 'waiting', 'pokoju hosta'); window.roomCode = q('.room__code').textContent; if (!q('.host__stage').hidden) throw new Error('kartka widoczna przed gościem'); return 'pokój ' + roomCode; })()",
+      "checkOverflow": true,
+      "separate": [
+        ".host__panel",
+        ".host__sheet",
+        ".host__actions"
+      ]
+    },
+    {
+      "label": "gość dołącza — u hosta pusta kartka w proporcjach kartki gościa",
+      "eval": "(async () => { openGuest(roomCode); const ms = await waitUntil(() => guestState() === 'connected' && hostState() === 'connected' && !q('.host__stage').hidden, 'połączenia i kartki u hosta'); const ratio = (el) => { const r = el.getBoundingClientRect(); return r.width / r.height; }; const host = ratio(q('.host__sheet')), guest = ratio(guestDoc().querySelector('.guest__sheet')); if (Math.abs(host / guest - 1) > 0.01) throw new Error('proporcje: host ' + host.toFixed(3) + ', gość ' + guest.toFixed(3)); if (q('.host__sheet-hint').hidden) throw new Error('brak podpowiedzi na pustej kartce hosta'); armSync(); return 'połączenie i kartka po ' + ms + ' ms, proporcje ' + host.toFixed(3); })()",
+      "checkOverflow": true,
+      "separate": [
+        ".host__panel",
+        ".host__sheet",
+        ".host__actions",
+        "iframe[name=g1]"
+      ],
+      "shot": "live-empty"
+    },
+    {
+      "label": "gość rysuje myszą — host ma tę samą kreskę",
+      "pointer": {
+        "type": "mouse",
+        "frame": "iframe[name=g1]",
+        "target": ".guest__sheet canvas",
+        "path": [
+          [
+            0.15,
+            0.2
+          ],
+          [
+            0.85,
+            0.25
+          ],
+          [
+            0.8,
+            0.7
+          ],
+          [
+            0.3,
+            0.8
+          ]
+        ],
+        "steps": 14
+      },
+      "eval": "(async () => { const ms = await syncDelay(); const { ink } = compareSheets(); if (ink < 50) throw new Error('za mało tuszu: ' + ink); if (!q('.host__sheet-hint').hidden) throw new Error('podpowiedź na niepustej kartce hosta'); armSync(); return 'host zgodny ' + ms + ' ms po puszczeniu myszy (' + ink + ' komórek tuszu)'; })()"
+    },
+    {
+      "label": "druga kreska (pętla) i kropka",
+      "pointer": [
+        {
+          "type": "mouse",
+          "frame": "iframe[name=g1]",
+          "target": ".guest__sheet canvas",
+          "path": [
+            [
+              0.5,
+              0.35
+            ],
+            [
+              0.65,
+              0.45
+            ],
+            [
+              0.5,
+              0.6
+            ],
+            [
+              0.35,
+              0.45
+            ],
+            [
+              0.5,
+              0.35
+            ]
+          ],
+          "steps": 10
+        },
+        {
+          "type": "mouse",
+          "frame": "iframe[name=g1]",
+          "target": ".guest__sheet canvas",
+          "path": [
+            [
+              0.25,
+              0.55
+            ]
+          ]
+        }
+      ],
+      "eval": "(async () => { const ms = await syncDelay(); await waitUntil(() => sheetsMatch() && bothInkAt(0.25, 0.55) === 'true/true', 'kropki u hosta', 3000); return 'pętla zgodna po ' + ms + ' ms; kropka u obu'; })()",
+      "checkOverflow": true,
+      "separate": [
+        ".host__panel",
+        ".host__sheet",
+        ".host__actions",
+        "iframe[name=g1]"
+      ],
+      "shot": "live-drawing"
+    },
+    {
+      "label": "Cofnij u gościa — host zdejmuje tę samą kreskę (kropkę)",
+      "pointer": {
+        "type": "mouse",
+        "frame": "iframe[name=g1]",
+        "target": ".guest__undo",
+        "path": [
+          [
+            0.5,
+            0.5
+          ]
+        ]
+      },
+      "eval": "(async () => { const ms = await waitUntil(() => sheetsMatch() && bothInkAt(0.25, 0.55) === 'false/false', 'cofnięcia kropki u hosta', 3000); if (bothInkAt(0.65, 0.45) !== 'true/true') throw new Error('cofnięcie zdjęło też pętlę: ' + bothInkAt(0.65, 0.45)); return 'kropka zdjęta u obu (host po ' + ms + ' ms), pętla została'; })()"
+    },
+    {
+      "label": "Wyczyść u gościa — okno potwierdzenia",
+      "pointer": {
+        "type": "mouse",
+        "frame": "iframe[name=g1]",
+        "target": ".guest__clear",
+        "path": [
+          [
+            0.5,
+            0.5
+          ]
+        ]
+      },
+      "eval": "(() => { if (!guestDoc().querySelector('dialog.confirm')?.open) throw new Error('brak okna potwierdzenia'); if (compareSheets().ink === 0) throw new Error('host wyczyścił przed potwierdzeniem'); return 'pytanie o potwierdzenie'; })()"
+    },
+    {
+      "label": "potwierdzenie — host ma pustą kartkę",
+      "pointer": {
+        "type": "mouse",
+        "frame": "iframe[name=g1]",
+        "target": ".confirm button[value=confirm]",
+        "path": [
+          [
+            0.5,
+            0.5
+          ]
+        ]
+      },
+      "eval": "(async () => { await waitUntil(() => compareSheets().ink === 0, 'pustej kartki u hosta', 3000); if (q('.host__stage').hidden) throw new Error('kartka hosta zniknęła'); if (q('.host__sheet-hint').hidden) throw new Error('brak podpowiedzi na pustej kartce hosta'); armSync(); return 'obie kartki puste'; })()"
+    },
+    {
+      "label": "rysowanie po wyczyszczeniu",
+      "pointer": {
+        "type": "mouse",
+        "frame": "iframe[name=g1]",
+        "target": ".guest__sheet canvas",
+        "path": [
+          [
+            0.2,
+            0.85
+          ],
+          [
+            0.5,
+            0.15
+          ],
+          [
+            0.8,
+            0.85
+          ]
+        ],
+        "steps": 12
+      },
+      "eval": "(async () => { const ms = await syncDelay(); return 'host zgodny po ' + ms + ' ms'; })()",
+      "shot": "live-after-clear"
+    },
+    {
+      "label": "najgrubsze pióro u gościa — u hosta ta sama grubość względem kartki (12/1000)",
+      "pointer": [
+        {
+          "type": "mouse",
+          "frame": "iframe[name=g1]",
+          "target": ".pen[data-pen=thick]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "mouse",
+          "frame": "iframe[name=g1]",
+          "target": ".guest__sheet canvas",
+          "path": [
+            [
+              0.92,
+              0.1
+            ],
+            [
+              0.92,
+              0.35
+            ]
+          ],
+          "steps": 6
+        }
+      ],
+      "eval": "(async () => { await expectSame('grubej kreski'); const g = guestCanvas(), h = hostCanvas(); const gp = lineThicknessPx(g, 0.92, 0.2), hp = lineThicknessPx(h, 0.92, 0.2), want = (12 * g.getBoundingClientRect().width) / 1000; if (Math.abs(gp - want) > 0.4) throw new Error('u gościa ' + gp.toFixed(2) + ' px, oczekiwano ' + want.toFixed(2)); const hostWant = (12 * h.getBoundingClientRect().width) / 1000; if (Math.abs(hp - hostWant) > 0.4) throw new Error('u hosta ' + hp.toFixed(2) + ' px, oczekiwano ' + hostWant.toFixed(2) + ' (12/1000 jego kartki)'); return 'gość ' + gp.toFixed(2) + ' px, host ' + hp.toFixed(2) + ' px (kartki ' + Math.round(g.getBoundingClientRect().width) + ' i ' + Math.round(h.getBoundingClientRect().width) + ' px)'; })()",
+      "shot": "live-thick-pen"
+    },
+    {
+      "label": "gumka u gościa — host ma tę samą lukę w grubej kresce",
+      "pointer": [
+        {
+          "type": "mouse",
+          "frame": "iframe[name=g1]",
+          "target": ".pen[data-pen=eraser]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "mouse",
+          "frame": "iframe[name=g1]",
+          "target": ".guest__sheet canvas",
+          "path": [
+            [
+              0.84,
+              0.2
+            ],
+            [
+              0.99,
+              0.2
+            ]
+          ],
+          "steps": 6
+        }
+      ],
+      "eval": "(async () => { /* Gruba kreska x = 0,92 od y = 0,1 do 0,35; gumka przeciągnięta w poprzek przy y = 0,2. Host dostaje usunięcie kreski i jej kawałki (K-2 bez zmian). */ const ms = await waitUntil(() => sheetsMatch() && bothInkAt(0.92, 0.2) === 'false/false', 'luki u hosta', 3000); for (const y of [0.12, 0.3]) if (bothInkAt(0.92, y) !== 'true/true') throw new Error('kawałek kreski przy y = ' + y + ': ' + bothInkAt(0.92, y)); return 'luka u obu po ' + ms + ' ms'; })()",
+      "shot": "live-eraser"
+    },
+    {
+      "label": "Cofnij starcia u gościa — host znowu ma całą kreskę",
+      "pointer": {
+        "type": "mouse",
+        "frame": "iframe[name=g1]",
+        "target": ".guest__undo",
+        "path": [
+          [
+            0.5,
+            0.5
+          ]
+        ]
+      },
+      "eval": "(async () => { const ms = await waitUntil(() => sheetsMatch() && bothInkAt(0.92, 0.2) === 'true/true', 'przywróconej kreski u hosta', 3000); return 'kreska cała u obu po ' + ms + ' ms'; })()"
+    },
+    {
+      "label": "układ hosta z kartką @ desktop",
+      "viewport": "desktop",
+      "eval": "(async () => { hideGuest(); await new Promise((done) => setTimeout(done, 200)); const s = q('.host__sheet').getBoundingClientRect(); if (s.width < 200) throw new Error('kartka za mała: ' + Math.round(s.width) + ' px'); return 'kartka ' + Math.round(s.width) + '×' + Math.round(s.height) + ' px'; })()",
+      "checkOverflow": true,
+      "separate": [
+        ".host__panel",
+        ".host__sheet",
+        ".host__actions"
+      ],
+      "shot": "live-host-desktop"
+    },
+    {
+      "label": "układ hosta z kartką @ phone-landscape",
+      "viewport": "phone-landscape",
+      "checkOverflow": true,
+      "separate": [
+        ".host__panel",
+        ".host__sheet",
+        ".host__actions"
+      ],
+      "shot": "live-host-phone-landscape"
+    },
+    {
+      "label": "układ hosta z kartką @ phone",
+      "viewport": "phone",
+      "checkOverflow": true,
+      "separate": [
+        ".host__panel",
+        ".host__sheet",
+        ".host__actions"
+      ],
+      "shot": "live-host-phone"
+    }
+  ]
+}
