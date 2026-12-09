@@ -1,0 +1,159 @@
+{
+  "prelude": "window.sheetPixels = () => { const c = document.querySelector('.guest__sheet canvas'), t = document.createElement('canvas'); t.width = c.width; t.height = c.height; const g = t.getContext('2d'); g.drawImage(c, 0, 0); return { w: t.width, h: t.height, d: g.getImageData(0, 0, t.width, t.height).data }; }; window.expectInk = (want) => { const { w, h, d } = sheetPixels(); const ink = (fx, fy) => { const x = Math.min(w - 4, Math.max(3, Math.round(fx * w))), y = Math.min(h - 4, Math.max(3, Math.round(fy * h))); for (let dy = -3; dy <= 3; dy += 1) for (let dx = -3; dx <= 3; dx += 1) if (d[((y + dy) * w + x + dx) * 4 + 3] > 0) return true; return false; }; const wrong = Object.entries(want).filter(([, [fx, fy, on]]) => ink(fx, fy) !== on).map(([name]) => name); if (wrong.length) throw new Error('zły tusz: ' + wrong.join(', ')); }; window.inkRows = () => { const { w, h, d } = sheetPixels(); let first = -1, last = -1; for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) if (d[(y * w + x) * 4 + 3] > 0) { if (first < 0) first = y; last = y; } return first < 0 ? null : [first / h, last / h]; }; window.sheetAspect = () => { const s = document.querySelector('.guest__sheet').getBoundingClientRect(); return s.width / s.height; }; window.expectEmptyState = (empty) => { const q = (s) => document.querySelector(s); if (q('.guest__hint').hidden === empty) throw new Error(empty ? 'brak podpowiedzi na pustej kartce' : 'podpowiedź na niepustej kartce'); if (q('.guest__undo').disabled !== empty || q('.guest__clear').disabled !== empty) throw new Error(empty ? 'przyciski włączone przy pustej kartce' : 'przyciski wyłączone przy niepustej kartce'); };",
+  "steps": [
+    {
+      "label": "rysowanie myszą @ desktop",
+      "viewport": "desktop",
+      "goto": "./?room=TEST",
+      "pointer": [
+        { "type": "mouse", "target": ".guest__sheet", "path": [[0.2, 0.3], [0.5, 0.6], [0.8, 0.3]] },
+        { "type": "mouse", "target": ".guest__sheet", "path": [[0.5, 0.4], [0.5, -0.05]] },
+        { "type": "mouse", "target": ".guest__sheet", "path": [[0.3, 0.8]] }
+      ],
+      "eval": "(() => { expectInk({ 'V kreski': [0.5, 0.6, true], 'kreska w górę': [0.5, 0.2, true], 'koniec na krawędzi': [0.5, 0, true], 'kropka': [0.3, 0.8, true], 'puste miejsce': [0.9, 0.9, false] }); expectEmptyState(false); return 'kreski, kropka i koniec na krawędzi na miejscu'; })()",
+      "checkOverflow": true,
+      "separate": [".guest__bar", ".guest__sheet", ".guest__tools"],
+      "shot": "drawing-desktop"
+    },
+    {
+      "label": "szybka kreska: łuki zamiast łamanej @ desktop",
+      "viewport": "desktop",
+      "goto": "./?room=TEST",
+      "pointer": { "type": "mouse", "target": ".guest__sheet", "steps": 1, "path": [[0.65, 0.5], [0.6061, 0.7121], [0.5, 0.8], [0.3939, 0.7121], [0.35, 0.5], [0.3939, 0.2879], [0.5, 0.2], [0.6061, 0.2879], [0.65, 0.5]] },
+      "eval": "(() => { expectInk({ 'środek boku ośmiokąta (67,5°)': [0.553, 0.7561, true], 'środek boku ośmiokąta (247,5°)': [0.447, 0.2439, true], 'wierzchołek 90°': [0.5, 0.8, false], 'wierzchołek 270°': [0.5, 0.2, false] }); return 'osiem rzadkich punktów daje koło, nie ośmiokąt'; })()",
+      "shot": "drawing-fast-circle"
+    },
+    {
+      "label": "rysowanie myszą @ phone",
+      "viewport": "phone",
+      "goto": "./?room=TEST",
+      "pointer": { "type": "mouse", "target": ".guest__sheet", "path": [[0.2, 0.2], [0.8, 0.8]] },
+      "eval": "(() => { window.portraitAspect = sheetAspect(); const s = document.querySelector('.guest__sheet').getBoundingClientRect(); return 'kartka ' + Math.round(s.width) + '×' + Math.round(s.height); })()",
+      "separate": [".guest__bar", ".guest__sheet", ".guest__tools"],
+      "shot": "drawing-phone"
+    },
+    {
+      "label": "obrót z kreską: proporcje zostają",
+      "viewport": "phone-landscape",
+      "eval": "(() => { const a = sheetAspect(); if (Math.abs(a - portraitAspect) > 0.01) throw new Error('kartka zmieniła proporcje: ' + a.toFixed(3) + ' zamiast ' + portraitAspect.toFixed(3)); expectInk({ 'środek kreski': [0.5, 0.5, true] }); return 'proporcje ' + a.toFixed(3) + ', kreska widoczna'; })()",
+      "separate": [".guest__bar", ".guest__sheet", ".guest__tools"],
+      "shot": "drawing-rotated"
+    },
+    {
+      "label": "dotyk: pełne kreski, także poza kartkę @ phone",
+      "viewport": "phone",
+      "goto": "./?room=TEST",
+      "pointer": [
+        { "type": "touch", "target": ".guest__sheet", "path": [[0.2, 0.2], [0.8, 0.8]] },
+        { "type": "touch", "target": ".guest__sheet", "path": [[0.7, 0.5], [0.7, -0.05]] }
+      ],
+      "eval": "(() => { expectInk({ 'środek ukośnej': [0.5, 0.5, true], 'koniec ukośnej': [0.79, 0.79, true], 'kreska w górę': [0.7, 0.25, true], 'koniec na krawędzi': [0.7, 0, true] }); const ta = (s) => getComputedStyle(document.querySelector(s)).touchAction; if (ta('.guest__sheet canvas') !== 'none' || ta('.guest__bar') !== 'auto' || ta('.guest__stage') !== 'auto' || ta('.guest__tools') !== 'auto') throw new Error('touch-action: płótno ' + ta('.guest__sheet canvas') + ', pasek ' + ta('.guest__bar') + ', scena ' + ta('.guest__stage') + ', przyciski ' + ta('.guest__tools')); if (getComputedStyle(document.documentElement).overscrollBehaviorY !== 'none') throw new Error('odświeżanie przeciągnięciem nie jest zablokowane'); if (scrollY !== 0 || visualViewport.offsetTop !== 0 || visualViewport.scale !== 1) throw new Error('strona przewinięta lub powiększona'); if (getSelection().toString()) throw new Error('zaznaczony tekst: ' + getSelection()); return 'kreski dotykiem całe, touch-action tylko na płótnie'; })()",
+      "shot": "drawing-touch"
+    },
+    {
+      "label": "dotyk: długie przytrzymanie przed ruchem @ phone",
+      "viewport": "phone",
+      "goto": "./?room=TEST",
+      "pointer": { "type": "touch", "target": ".guest__sheet", "path": [[0.3, 0.2], [0.3, 0.8]], "holdMs": 1000 },
+      "eval": "(() => { const rows = inkRows(); if (!rows || rows[1] < 0.78) throw new Error('kreska urwana na ' + (rows ? rows[1].toFixed(2) : '0') + ' wysokości'); if (getSelection().toString()) throw new Error('zaznaczony tekst: ' + getSelection()); return 'kreska po przytrzymaniu cała'; })()",
+      "shot": "drawing-long-press"
+    },
+    {
+      "label": "mysz: przeciągnięcie z kartki na tekst paska @ desktop",
+      "viewport": "desktop",
+      "goto": "./?room=TEST",
+      "pointer": { "type": "mouse", "target": ".guest__sheet", "path": [[0.5, 0.5], [-0.05, -0.05]] },
+      "eval": "(() => { if (getSelection().toString()) throw new Error('zaznaczony tekst: ' + getSelection()); const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true }); document.querySelector('.guest__sheet canvas').dispatchEvent(e); if (!e.defaultPrevented) throw new Error('menu kontekstowe na kartce nie jest zablokowane'); return 'bez zaznaczenia i bez menu kontekstowego'; })()",
+      "shot": "drawing-select"
+    },
+    {
+      "label": "cofnij: pierwsza kreska @ phone",
+      "viewport": "phone",
+      "goto": "./?room=TEST",
+      "pointer": { "type": "touch", "target": ".guest__sheet", "path": [[0.2, 0.3], [0.4, 0.3]] }
+    },
+    {
+      "label": "cofnij: druga kreska",
+      "wait": 200,
+      "pointer": { "type": "touch", "target": ".guest__sheet", "path": [[0.6, 0.7], [0.8, 0.7]] }
+    },
+    {
+      "label": "cofnij zdejmuje tylko ostatnią kreskę",
+      "wait": 500,
+      "pointer": { "type": "touch", "target": ".guest__undo", "path": [[0.5, 0.5]] },
+      "eval": "(() => { expectInk({ 'pierwsza kreska': [0.3, 0.3, true], 'cofnięta kreska': [0.7, 0.7, false] }); expectEmptyState(false); return 'została pierwsza kreska'; })()",
+      "shot": "tools-undo"
+    },
+    {
+      "label": "Cofnij tuż po szybkiej kresce (bez gubienia stuknięcia)",
+      "pointer": [
+        { "type": "touch", "target": ".guest__sheet", "path": [[0.6, 0.5], [0.8, 0.5]] },
+        { "type": "touch", "target": ".guest__undo", "path": [[0.5, 0.5]] }
+      ],
+      "eval": "(() => { expectInk({ 'pierwsza kreska': [0.3, 0.3, true], 'cofnięta szybka kreska': [0.7, 0.5, false] }); return 'stuknięcie zadziałało od razu'; })()"
+    },
+    {
+      "label": "wyczyść: podwójne stuknięcie zostawia pytanie otwarte",
+      "wait": 700,
+      "pointer": [
+        { "type": "touch", "target": ".guest__clear", "path": [[0.5, 0.5]], "holdMs": 60 },
+        { "type": "touch", "target": ".guest__clear", "path": [[0.5, 0.5]], "holdMs": 60 }
+      ],
+      "eval": "(() => { if (!document.querySelector('.confirm')?.open) throw new Error('drugie stuknięcie zamknęło okno'); return 'okno otwarte'; })()",
+      "shot": "tools-confirm"
+    },
+    {
+      "label": "stuknięcie w tło to rezygnacja",
+      "wait": 700,
+      "pointer": { "type": "touch", "target": ".confirm", "path": [[0.5, -0.5]] },
+      "eval": "(() => { if (document.querySelector('.confirm').open) throw new Error('okno nadal otwarte'); expectInk({ 'pierwsza kreska': [0.3, 0.3, true] }); expectEmptyState(false); return 'rysunek został'; })()"
+    },
+    {
+      "label": "wyczyść: znowu pytanie, fokus na Anuluj",
+      "wait": 700,
+      "pointer": { "type": "touch", "target": ".guest__clear", "path": [[0.5, 0.5]] },
+      "eval": "(() => { if (!document.querySelector('.confirm')?.open) throw new Error('brak okna potwierdzenia'); if (document.activeElement?.value !== 'cancel') throw new Error('fokus nie jest na Anuluj'); return 'okno otwarte, fokus na Anuluj'; })()"
+    },
+    {
+      "label": "Anuluj nie czyści",
+      "wait": 700,
+      "pointer": { "type": "touch", "target": ".confirm .button:not(.button--danger)", "path": [[0.5, 0.5]] },
+      "eval": "(() => { if (document.querySelector('.confirm').open) throw new Error('okno nadal otwarte'); expectInk({ 'pierwsza kreska': [0.3, 0.3, true] }); expectEmptyState(false); return 'rysunek został'; })()"
+    },
+    {
+      "label": "wyczyść: trzecie pytanie",
+      "wait": 700,
+      "pointer": { "type": "touch", "target": ".guest__clear", "path": [[0.5, 0.5]] }
+    },
+    {
+      "label": "zgoda czyści kartkę",
+      "wait": 700,
+      "pointer": { "type": "touch", "target": ".confirm .button--danger", "path": [[0.5, 0.5]] },
+      "eval": "(() => { if (inkRows()) throw new Error('na kartce został tusz'); if (document.querySelector('.confirm').open) throw new Error('okno nadal otwarte'); expectEmptyState(true); return 'kartka pusta, przyciski wyłączone'; })()",
+      "shot": "tools-cleared"
+    },
+    {
+      "label": "kreska w pionie przed obrotem",
+      "viewport": "phone",
+      "goto": "./?room=TEST",
+      "pointer": { "type": "touch", "target": ".guest__sheet", "path": [[0.3, 0.3], [0.6, 0.6]] }
+    },
+    {
+      "label": "obrót z kreską",
+      "viewport": "phone-landscape"
+    },
+    {
+      "label": "cofnięcie ostatniej kreski po obrocie: pusta kartka znowu dopasowana",
+      "pointer": { "type": "touch", "target": ".guest__undo", "path": [[0.5, 0.5]] },
+      "eval": "(() => { const a = sheetAspect(); if (Math.abs(a - 2) > 0.01) throw new Error('pusta kartka nie dopasowała się: ' + a.toFixed(3)); expectEmptyState(true); return 'proporcje ' + a.toFixed(3); })()",
+      "separate": [".guest__bar", ".guest__sheet", ".guest__tools"],
+      "shot": "tools-landscape"
+    },
+    {
+      "label": "pusta kartka w poziomie",
+      "viewport": "phone-landscape",
+      "goto": "./?room=TEST",
+      "eval": "(() => { const a = sheetAspect(); if (Math.abs(a - 2) > 0.01) throw new Error('proporcje pustej kartki: ' + a.toFixed(3)); expectEmptyState(true); return 'proporcje ' + a.toFixed(3); })()"
+    }
+  ]
+}

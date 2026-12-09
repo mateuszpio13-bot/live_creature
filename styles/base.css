@@ -187,6 +187,57 @@ input {
   color: var(--accent-text);
 }
 
+/* Akcja nieodwracalna (np. wyczyszczenie rysunku) — kolor błędu odróżnia ją od zwykłej */
+.button--danger {
+  border-color: transparent;
+  background: var(--state-error);
+  color: #1d0707;
+}
+
+.button--danger:hover:not(:disabled) {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--state-error) 85%, white);
+}
+
+/* Okno potwierdzenia (ui/confirm-dialog.js). Treść wypełnia okno w całości (padding: 0), więc
+   kliknięcie, którego celem jest sam <dialog>, oznacza stuknięcie w tło — rezygnację. */
+.confirm {
+  width: min(100% - 2 * var(--space-5), 400px);
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+}
+
+.confirm::backdrop {
+  background: rgba(5, 6, 8, 0.65);
+}
+
+.confirm__body {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-5);
+}
+
+.confirm__title {
+  font-size: 1.125rem;
+  line-height: 1.3;
+}
+
+.confirm__message {
+  color: var(--text-dim);
+}
+
+.confirm__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+}
+
 .button--primary:hover:not(:disabled) {
   border-color: transparent;
   background: var(--accent-hover);

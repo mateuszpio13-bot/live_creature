@@ -16,7 +16,7 @@
 
 | Pole | Wartość |
 |---|---|
-| Aktywny etap | 2 |
+| Aktywny etap | 3 |
 | Czeka na użytkownika | — |
 
 ### 0.2 Zasady
@@ -142,7 +142,7 @@ Statusy: **POTWIERDZONA** — wybór użytkownika. **ZAŁOŻENIE** — przyjęte
 | D-11 | PeerJS zostaje, ale za własnym API w `network/` | ZAŁOŻENIE | E3-08 | Technologię połączenia da się wymienić bez zmian w reszcie aplikacji. |
 | D-12 | Canvas 2D | ZAŁOŻENIE | E5-01 | WebGL tylko wtedy, gdy jakość deformacji naprawdę tego wymaga. |
 | D-13 | Stworek to wspólny szkielet (kręgosłup z fizyką) z przypiętymi punktami rysunku, a nie niezależnie poruszające się kreski | ZAŁOŻENIE | E5-01 | Kształt nie rozjeżdża się w ruchu; parser i format K-1 nie zakładają jednej kreski. |
-| D-14 | Rysunek żyje w logicznym układzie współrzędnych o stałych proporcjach | ZAŁOŻENIE | E2-01 | Wygląda tak samo u gościa i hosta, niezależnie od ekranu i orientacji. |
+| D-14 | Rysunek żyje w logicznym układzie współrzędnych. Pusta kartka przyjmuje proporcje ekranu gościa (w granicach 1:2–2:1), pierwsza kreska zamraża je do wyczyszczenia, a proporcje są zapisane w rysunku | POTWIERDZONA 2026-12-09 | — | Wygląda tak samo u gościa i hosta, niezależnie od ekranu; obrót w trakcie rysowania zmniejsza kartkę, a nie zmienia jej kształtu; host i silnik przyjmują każde proporcje z tego zakresu. |
 | D-15 | Wdrożenie testowe na darmowym hostingu statycznym już w etapie 3 | ZAŁOŻENIE | E3-07 | Test z sieci komórkowej wymaga publicznego adresu HTTPS; usługę wybiera użytkownik. |
 | D-16 | Testy jednostkowe wbudowanym `node --test`, bez zależności | ZAŁOŻENIE | — | Logika jest oddzielona od DOM, żeby dało się ją uruchomić w Node. Sprawdzone w E0-02: działa bez `package.json`. |
 | D-17 | Dźwięk tylko u hosta | ZAŁOŻENIE | E7-01 | Wynika z D-02. |
@@ -190,7 +190,8 @@ live_creature/
 │   │   ├── host-ui.js            # panel hosta i jego kontrolki
 │   │   ├── guest-ui.js           # interfejs gościa
 │   │   ├── room-ui.js            # kod, link, QR
-│   │   └── status-ui.js          # komunikaty i stan połączenia
+│   │   ├── status-ui.js          # komunikaty i stan połączenia
+│   │   └── confirm-dialog.js     # okno potwierdzenia nieodwracalnej akcji
 │   ├── drawing/
 │   │   ├── canvas.js             # płótno: rozdzielczość, skalowanie, rysowanie kresek
 │   │   ├── input.js              # Pointer Events
@@ -229,7 +230,8 @@ live_creature/
 │   ├── dev-server.mjs            # lokalny serwer statyczny, dostępny z telefonu (§3.5)
 │   └── browser-check.mjs         # test stron w Edge bez okna: konsola, przepełnienia, zrzuty (§3.5)
 └── tests/
-    └── unit/                     # testy `node --test`, plik `nazwa.test.js` na moduł
+    ├── unit/                     # testy `node --test`, plik `nazwa.test.js` na moduł
+    └── browser/                  # scenariusze `browser-check` (np. rysowanie prawdziwym wejściem)
 ```
 
 ### 3.3 Granice modułów
@@ -250,15 +252,15 @@ Kontrakt to ustalony kształt danych lub API na styku modułów. Zadanie, które
 
 | ID | Kontrakt | Ustala | Stan |
 |---|---|---|---|
-| K-1 | Format rysunku | E2-01 | do ustalenia |
+| K-1 | Format rysunku | E2-01 | obowiązuje (wersja 1) |
 | K-2 | Protokół wiadomości | E3-02 | do ustalenia |
 | K-3 | API silnika stworka | E4-01 | do ustalenia |
 | K-4 | Interfejs zachowania | E6-01 | do ustalenia |
 
 Wymagania znane już teraz:
 
-- **K-1 Format rysunku.** Rysunek to lista kresek; kreska ma identyfikator, listę punktów i opcjonalne pole `role` (D-03). Punkty są w logicznym układzie współrzędnych o stałych proporcjach (D-14), a nie w pikselach ekranu. Format nie zakłada, że stworek jest jedną kreską, i wystarcza do przypięcia całego rysunku do wspólnego szkieletu (D-13).
-- **K-2 Protokół wiadomości.** Każda wiadomość ma typ, wersję protokołu i `guestId` (D-01). Grupy: inicjujące, dane rysowania, polecenia hosta, statusy. Po połączeniu i po każdym ponownym połączeniu gość wysyła pełną migawkę rysunku. Format nie zależy od PeerJS (D-11).
+- **K-1 Format rysunku — wersja 1, `src/drawing/strokes.js`.** Migawka: `{ version: 1, width, height, strokes: [{ id, points, role? }] }`. `width`, `height` — kartka w jednostkach logicznych: krótszy bok zawsze 1000, proporcje 1:2–2:1 (D-14). `strokes` w kolejności rysowania; `id` — liczba całkowita od 1 do 1 000 000 000 (`maxStrokeId`), unikalna i niepowtarzana po wyczyszczeniu; `points` — płaska lista `[x0, y0, x1, y1, …]`, co najmniej jeden punkt (kropka to poprawna kreska), 0 ≤ x ≤ `width`, 0 ≤ y ≤ `height`, oś y w dół, zaokrąglenie do 0,1 (zapewnia piszący; czytelnik go nie sprawdza); punkty są punktami kontrolnymi gładkiej krzywej, a nie łamanej — host i stworek rysują je tą samą funkcją `traceSmoothPath` (`smoothing.js`); `role` — opcjonalny identyfikator `[a-z][a-z0-9-]*` (D-03), nieznaną rolę czytelnik pomija. Limity w `APP_CONFIG.drawing`: 1000 kresek, 20 000 punktów. Przykład: `{"version":1,"width":1000,"height":1833.3,"strokes":[{"id":1,"points":[120,300,135.5,310]},{"id":2,"points":[400,200],"role":"eye"}]}`. Model `createDrawing()`: `beginStroke`, `addPoint`, `endStroke`, `removeStroke` (cofnięcie), `clear`, `setSheet` (tylko pusta kartka), `snapshot()`, `load()` z walidacją (dane z sieci) i `subscribe()` ze zdarzeniami `stroke-start`, `stroke-points` (`from` — numer pierwszego nowego punktu), `stroke-end`, `stroke-remove`, `clear`, `sheet`, `load`, doręczanymi w kolejności zmian. Format nie zakłada jednej kreski i wystarcza do przypięcia całego rysunku do wspólnego szkieletu (D-13).
+- **K-2 Protokół wiadomości.** Każda wiadomość ma typ, wersję protokołu i `guestId` (D-01). Grupy: inicjujące, dane rysowania, polecenia hosta, statusy. Po połączeniu i po każdym ponownym połączeniu gość wysyła pełną migawkę rysunku. Format nie zależy od PeerJS (D-11). Host odtwarza kreski z identyfikatorami gościa (cofnięcie wskazuje kreskę po `id`), a K-1 nie ma jeszcze operacji dla odbiorcy: kreska o zadanym `id` albo mapa `id` gościa na `id` hosta, dane z sieci bez wyjątków — decyzja w E3-02, zmiana K-1 osobnym zadaniem. Migawka największego dopuszczalnego rysunku ma w JSON ok. 255 KiB, a limit jednej wiadomości kanału danych w Chrome to 256 KiB: protokół ją dzieli albo zmniejsza, a test obejmuje migawkę maksymalnego rozmiaru.
 - **K-3 API silnika stworka.** `creature.js` jest jedynym wejściem do silnika: utwórz stworka z rysunku K-1, uruchom, zatrzymaj, ustaw zachowanie, zniszcz. Silnik nie zna sieci ani interfejsu, więc działa też w piaskownicy bez połączenia.
 - **K-4 Interfejs zachowania.** Zachowanie to wymienny element z trzema punktami styku: wejście, aktualizacja w każdym kroku, wyjście. Nowy tryb nie wymaga zmian w silniku.
 
@@ -268,7 +270,7 @@ Wymagania znane już teraz:
 - Zainstalowane: Node.js v24.18.0 i Git 2.55 (stan na 2026-12-09).
 - Uruchamianie aplikacji lokalnie: `node tools/dev-server.mjs` (port 8080, inny: `--port N`) — własny serwer na wbudowanych modułach Node, bez Live Server. Wypisuje adres dla komputera i adres `http://192.168.x.x:8080/` dla telefonu w tej samej sieci; nie serwuje plików z kropką (`.git`, `.claude`) i wyłącza pamięć podręczną. Telefon dosięgnie serwera tylko wtedy, gdy Zapora Windows przepuszcza Node w profilu sieci komputera. Serwer lokalny służy tylko do pracy w domowej sieci; znajomi łączą się przez internet z hostingu HTTPS (D-15, E3-07).
 - Testy jednostkowe: `node --test` w folderze projektu (D-16) — uruchamia wszystkie pliki `tests/unit/*.test.js`; bez `package.json` i bez zależności.
-- Test w przeglądarce: `node tools/browser-check.mjs` — Edge wbudowany w Windows, bez okna i bez instalacji. Sam startuje serwer na 127.0.0.1, otwiera start, hosta i gościa w rozmiarach telefonu (pion, poziom) i laptopa, zgłasza błędy konsoli, nieudane żądania, poziome przepełnienie i nachodzące na siebie elementy. Wynik: PASS, FAIL (kod 1) albo BLOCKED (kod 2); zrzuty w `.cache/browser-check/shots/`. `--url https://…/` sprawdza wdrożenie, `--scenario plik.json` — własne kroki (format w nagłówku narzędzia). Emulacja nie zastępuje telefonu: dotyk, gesty i sieć sprawdza użytkownik (§6.3).
+- Test w przeglądarce: `node tools/browser-check.mjs` — Edge wbudowany w Windows, bez okna i bez instalacji. Sam startuje serwer na 127.0.0.1, otwiera start, hosta i gościa w rozmiarach telefonu (pion, poziom) i laptopa, zgłasza błędy konsoli, nieudane żądania, poziome przepełnienie i nachodzące na siebie elementy. Wynik: PASS, FAIL (kod 1) albo BLOCKED (kod 2); zrzuty w `.cache/browser-check/shots/`. `--url https://…/` sprawdza wdrożenie, `--scenario plik.json` — własne kroki (format w nagłówku narzędzia), w tym przeciągnięcia prawdziwą myszą i dotykiem; rysowanie: `--scenario tests/browser/drawing.json`. Emulacja nie zastępuje telefonu: dotyk, gesty i sieć sprawdza użytkownik (§6.3).
 - Kontrola planu i briefingu: `node .claude/hooks/session-briefing.mjs --sprawdz`.
 
 ## 4. Standardy techniczne
@@ -369,11 +371,11 @@ Każdy etap ma dwa wiersze sterujące. **Model i moc** to zalecenie w postaci `m
 
 **Zadania**
 
-- [ ] **E2-01 Model rysunku** — `src/drawing/strokes.js`, `tests/unit/strokes.test.js`. Kreski w logicznym układzie współrzędnych (D-14), opcjonalne pole `role` (D-03), bez zależności od DOM. Ustal proporcje kartki (`APP_CONFIG.sheet.aspectRatio`, tymczasowo 3:4 — na telefonie w pionie zostawia dużo pustego miejsca, a w poziomie kartka jest mała). Model tworzy `app.js` i przekazuje widokowi gościa — w E3 czyta go też sieć. *Gotowe, gdy:* kontrakt K-1 jest zapisany w §3.4, a testy mają wynik PASS.
-- [ ] **E2-02 Wejście wskaźnika** — `src/drawing/input.js`. Pointer Events: początek, ruch, koniec i anulowanie kreski; `setPointerCapture`; wiele kolejnych kresek.
-- [ ] **E2-03 Blokada gestów** — style i `input.js`. `touch-action: none` tylko na kartce; brak zaznaczania tekstu, przewijania i odświeżania przeciągnięciem w dół — sprawdzone na telefonie, bez zakładania, że sam CSS wystarczy.
-- [ ] **E2-04 Wygładzanie** — `src/drawing/smoothing.js` i test jednostkowy. Interpolacja i próbkowanie punktów bez odczuwalnego opóźnienia.
-- [ ] **E2-05 Wyczyść rysunek** — przycisk gościa czyszczący kartkę i model; minimum potrzebne do poprawienia pomyłki.
+- [x] **E2-01 Model rysunku** — `src/drawing/strokes.js`, `tests/unit/strokes.test.js`. Kreski w logicznym układzie współrzędnych (D-14), opcjonalne pole `role` (D-03), bez zależności od DOM. Ustal proporcje kartki (`APP_CONFIG.sheet`: dopasowane do ekranu gościa, D-14). Model tworzy `app.js` i przekazuje widokowi gościa — w E3 czyta go też sieć. *Gotowe, gdy:* kontrakt K-1 jest zapisany w §3.4, a testy mają wynik PASS.
+- [x] **E2-02 Wejście wskaźnika** — `src/drawing/input.js`. Pointer Events: początek, ruch, koniec i anulowanie kreski; `setPointerCapture`; wiele kolejnych kresek.
+- [x] **E2-03 Blokada gestów** — style i `input.js`. `touch-action: none` tylko na kartce; brak zaznaczania tekstu, przewijania i odświeżania przeciągnięciem w dół — sprawdzone na telefonie, bez zakładania, że sam CSS wystarczy.
+- [x] **E2-04 Wygładzanie** — `src/drawing/smoothing.js` i test jednostkowy. Interpolacja i próbkowanie punktów bez odczuwalnego opóźnienia.
+- [x] **E2-05 Cofnij i wyczyść** — przyciski gościa (decyzja użytkownika 2026-12-09): „Cofnij” usuwa ostatnią kreskę (kolejne naciśnięcia — kolejne kreski), „Wyczyść” czyści kartkę i model dopiero po potwierdzeniu w oknie dialogowym (`src/ui/confirm-dialog.js`).
 
 **Testy etapu:** palec i mysz; ruchy szybkie i wolne; wiele kresek; zmiana orientacji; brak przewijania podczas rysowania; końcówka kreski nie ginie po wyjechaniu poza kartkę.
 
@@ -570,7 +572,7 @@ Jedyna pamięć o zakończonych etapach: status i podsumowanie do dwóch zdań (
 |---|---|---|
 | 0. Fundament projektu | DONE | Repozytorium (LF, `.gitignore`); `tools/dev-server.mjs` działa przez localhost i adres LAN, `node --test` 4/4 PASS. Dostęp z telefonu działa (Zapora: Node dozwolony w sieci prywatnej). |
 | 1. Szkielet aplikacji i interfejs | DONE | Start, widoki hosta i gościa, ostre płótno i stany (atrapa `?demo`) działają; `node --test` 15/15, Edge na komputerze i w emulacji telefonu PASS. Telefon z Androidem: PASS po poprawkach z tego testu („Wstecz” u hosta, układ w poziomie, pas atrapy `?demo`). |
-| 2. Rysowanie lokalne | TODO | |
+| 2. Rysowanie lokalne | DONE | Rysowanie palcem, myszą i piórem do modelu K-1: kartka dopasowana do ekranu, wygładzanie, blokada gestów, „Cofnij” i „Wyczyść” z potwierdzeniem. `node --test` 70/70, scenariusz `drawing.json` i test podstawowy PASS; telefon z Androidem PASS (poprawki z audytu — w emulacji). |
 | 3. Połączenie host–gość | TODO | |
 | 4. Pierwsze ożywienie stworka | TODO | |
 | 5. Jakość fizyki i deformacji | TODO | |
@@ -586,6 +588,7 @@ Tylko problemy otwarte. Rozwiązany problem usuwa się z tabeli.
 
 | Problem | Priorytet | Jak odtworzyć |
 |---|---|---|
+| Po osiągnięciu limitu rysunku (1000 kresek albo 20 000 punktów) kartka po cichu przestaje przyjmować kreski, bez komunikatu | niska | zamalowywać dużą powierzchnię: limit punktów to ok. 40 000 px kreski przy odstępie punktów 2 px |
 
 ### 7.3 Ryzyka
 
@@ -599,6 +602,7 @@ Tylko problemy otwarte. Rozwiązany problem usuwa się z tabeli.
 | R-6 | iOS/Safari nie jest testowany (D-08) | średnia | opisać jako ograniczenie; nie obiecywać działania |
 | R-7 | Czteroznakowy kod to nie zabezpieczenie; możliwe kolizje identyfikatorów na publicznym serwerze | niska | jeden gość na pokój, ponowne losowanie kodu, ocena dodatkowych środków (E3-01, E3-04) |
 | R-8 | Plan rozjeżdża się z kodem albo puchnie od dopisków | średnia | postęp wynika z pól wyboru, nie z opisów; kontrola `--sprawdz` pilnuje spójności i zwięzłości; briefing ostrzega o plikach nowszych niż plan |
+| R-9 | Systemowy gest „Wstecz” w Androidzie (nawigacja gestami) zaczęty przy lewej lub prawej krawędzi kartki zamyka stronę gościa, a z nią rysunek (D-05) | średnia | test na telefonie z nawigacją gestami (E3-07); w razie potrzeby większy poziomy margines kartki i ochrona przed opuszczeniem strony z rysunkiem |
 
 ### 7.4 Pomysły poza zakresem
 
@@ -609,7 +613,7 @@ Nowy pomysł trafia tutaj jednym wierszem, a nie do kodu. Do realizacji przechod
 - Zapis stworka u hosta albo galeria.
 - Suwaki parametrów fizyki na żywo w panelu hosta.
 - Oznaczanie przez gościa, która kreska jest tułowiem, kończyną lub okiem (pole `role` w K-1 już to przewiduje).
-- Cofnięcie ostatniej kreski, kolory i grubość pędzla.
+- Kolory i grubość pędzla.
 - Prowadzenie stworka palcem gościa (decyzja w E6-06).
 
 ## 8. Mechanizm sesji

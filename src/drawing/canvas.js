@@ -1,7 +1,9 @@
 // Płótno dopasowane do kontenera: ostra rozdzielczość (devicePixelRatio) i ponowne rysowanie po zmianie rozmiaru.
 // Treść nie jest kopiowana jako bitmapa — po każdej zmianie rozmiaru (i po odzyskaniu utraconego kontekstu)
 // woła się `draw`, który rysuje ją od nowa z modelu. Dzięki temu obrót telefonu czy zmiana okna niczego
-// nie gubią i nie rozmywają.
+// nie gubią i nie rozmywają. Tu jest też rysowanie kresek rysunku (K-1) — to samo u gościa i u hosta.
+
+import { traceSmoothPath } from './smoothing.js';
 
 // Style niezbędne do działania modułu ustawiane wprost, niezależnie od arkuszy CSS: płótno nie może wpływać
 // na rozmiar kontenera, inaczej większy bufor powiększałby kontener, a ResizeObserver — znowu bufor (pętla).
@@ -23,13 +25,55 @@ export function backingSize(cssWidth, cssHeight, dpr) {
 }
 
 /**
+ * Rysuje kreski rysunku (K-1) na kontekście ustawionym w pikselach CSS (jak w `draw` z createCanvas).
+ * Kartka jest wpisana w obszar `size` z zachowaniem proporcji i wyśrodkowana: na scenie hosta o innym
+ * kształcie rysunek nie jest rozciągany. U gościa płótno ma już proporcje kartki, więc kartka wypełnia
+ * je całe — tak, jak wejście wskaźnika przelicza położenie. Kreski są gładkimi krzywymi (smoothing.js).
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {{ width: number, height: number, strokes: ReadonlyArray<{ points: ReadonlyArray<number> }> }} drawing
+ * @param {{ width: number, height: number }} size
+ * @param {{ color: string, lineWidth: number }} style grubość w jednostkach rysunku
+ */
+export function drawStrokes(ctx, drawing, size, style) {
+  const { strokes } = drawing;
+  if (strokes.length === 0) return;
+  const scale = Math.min(size.width / drawing.width, size.height / drawing.height);
+  ctx.save();
+  ctx.translate((size.width - drawing.width * scale) / 2, (size.height - drawing.height * scale) / 2);
+  ctx.scale(scale, scale);
+  ctx.strokeStyle = style.color;
+  ctx.fillStyle = style.color;
+  ctx.lineWidth = style.lineWidth;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  // Pętle po indeksach, bez tworzenia obiektów: na hoście to samo rysowanie pójdzie w każdej klatce (§4.4).
+  for (let s = 0; s < strokes.length; s += 1) {
+    const { points } = strokes[s];
+    ctx.beginPath();
+    if (points.length === 2) {
+      // Kropka (np. oko): odcinek zerowej długości nie w każdej przeglądarce dostaje okrągłe
+      // zakończenie, więc rysujemy koło wprost.
+      ctx.arc(points[0], points[1], style.lineWidth / 2, 0, 2 * Math.PI);
+      ctx.fill();
+    } else {
+      traceSmoothPath(ctx, points);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+/**
  * Tworzy płótno wypełniające kontener. Rozmiar kontenera musi wynikać z CSS, a nie z jego treści;
  * kontener niepozycjonowany dostaje `position: relative`, żeby płótno wypełniało właśnie jego.
  * `draw` dostaje kontekst przeskalowany tak, że rysuje się w pikselach CSS (0…width, 0…height).
  * Obiekt rozmiaru jest tylko do odczytu i powstaje wyłącznie przy zmianie rozmiaru.
+ * `redraw` rysuje od razu; `requestRedraw` — raz, przed najbliższą klatką, choćby wołano je wiele razy.
+ * Gdy płótno ma własną pętlę animacji (stworek u hosta), rysuje tylko ona: `requestRedraw` dołożyłby
+ * drugie pełne przerysowanie w tej samej klatce (§4.4).
  * @param {HTMLElement} container
  * @param {{ draw: (ctx: CanvasRenderingContext2D, size: Readonly<{ width: number, height: number }>) => void, label?: string }} options
- * @returns {{ canvas: HTMLCanvasElement, redraw: () => void, destroy: () => void }}
+ * @returns {{ canvas: HTMLCanvasElement, redraw: () => void, requestRedraw: () => void, destroy: () => void }}
  */
 export function createCanvas(container, { draw, label }) {
   const canvas = document.createElement('canvas');
@@ -53,6 +97,17 @@ export function createCanvas(container, { draw, label }) {
     // Skala z rzeczywistego bufora, a nie z devicePixelRatio — po zaokrągleniu oba mogą się minimalnie różnić.
     ctx.setTransform(canvas.width / cssSize.width, 0, 0, canvas.height / cssSize.height, 0, 0);
     draw(ctx, cssSize);
+  }
+
+  // Jedno zdarzenie wskaźnika niesie kilka punktów, a każdy zmienia model — płótno i tak pokaże
+  // tylko jedną klatkę, więc wszystkie zmiany z jej czasu rysujemy jednym przebiegiem.
+  let frameRequest = 0;
+  const onFrame = () => {
+    frameRequest = 0;
+    redraw();
+  };
+  function requestRedraw() {
+    if (!frameRequest) frameRequest = requestAnimationFrame(onFrame);
   }
 
   function resize() {
@@ -99,7 +154,9 @@ export function createCanvas(container, { draw, label }) {
   return {
     canvas,
     redraw,
+    requestRedraw,
     destroy() {
+      cancelAnimationFrame(frameRequest);
       observer.disconnect();
       densityQuery?.removeEventListener('change', onDensityChange);
       canvas.removeEventListener('contextrestored', redraw);

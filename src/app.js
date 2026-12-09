@@ -5,6 +5,7 @@
 
 import { logger } from './utils/logger.js';
 import { guestSearch, roomCodeFromSearch } from './network/room-code.js';
+import { createDrawing } from './drawing/strokes.js';
 import { createStartView } from './ui/start-ui.js';
 import { createHostView } from './ui/host-ui.js';
 import { createGuestView } from './ui/guest-ui.js';
@@ -37,7 +38,11 @@ export function startApp(root) {
     demo = statusDemo && role ? createStatusDemo(root, role, (state) => current.setStatus(state)) : null;
   };
 
-  const showGuest = (roomCode) => show(() => createGuestView(root, { roomCode }), 'guest');
+  // Rysunek tworzy aplikacja, a widok tylko go dostaje: w etapie 3 ten sam model dostanie tutaj także sieć.
+  const showGuest = (roomCode) => {
+    const drawing = createDrawing();
+    show(() => createGuestView(root, { roomCode, drawing }), 'guest');
+  };
   const showHost = () => {
     show(() => createHostView(root), 'host');
     // Przycisk z fokusem zniknął razem z ekranem startowym — fokus przechodzi na nowy widok,

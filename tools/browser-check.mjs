@@ -12,10 +12,18 @@
 // Zrzuty (tylko z ostatniego przebiegu) i profil przeglądarki: .cache/browser-check/, poza repozytorium.
 // Wynik i kod wyjścia: PASS 0 · FAIL 1 (wykryto problem) · BLOCKED 2 (test się nie odbył).
 //
-// Scenariusz (JSON): { "block": ["*wzorzec*"], "steps": [ { "label": "…", "viewport": {…}, "goto": "./?room=TEST",
-//   "wait": 300, "eval": "wyrażenie JS", "checkOverflow": true, "separate": [".a", ".b"], "shot": "nazwa" } ] }
-// Kolejność w kroku: viewport → goto → wait → eval → przepełnienie i nachodzenie → zrzut.
+// Scenariusz (JSON): { "block": ["*wzorzec*"], "prelude": "kod JS", "steps": [ { "label": "…", "viewport": {…}, "goto": "./?room=TEST",
+//   "wait": 300, "pointer": {…} albo [{…}, …], "eval": "wyrażenie JS", "checkOverflow": true,
+//   "separate": [".a", ".b"], "shot": "nazwa" } ] }
+// Kolejność w kroku: viewport → goto → wait → pointer → eval → przepełnienie i nachodzenie → zrzut.
+// "pointer": { "type": "mouse" | "touch", "target": ".selektor", "path": [[0.2, 0.3], [0.8, 0.5]], "steps": 8, "holdMs": 0 } —
+//   przeciągnięcie prawdziwym wejściem przeglądarki (przechwycenie wskaźnika i touch-action działają jak
+//   na urządzeniu, inaczej niż przy zdarzeniach z eval). Punkty to ułamki prostokąta elementu: [0, 0] to
+//   lewy górny róg, wartości spoza 0…1 wychodzą poza element. Jeden punkt to stuknięcie; "steps" to liczba
+//   ruchów na odcinek ścieżki; "holdMs" — przytrzymanie w miejscu przed ruchem (np. długie dotknięcie).
+//   "eval" może sprawdzić wynik: wyjątek w nim jest problemem (FAIL).
 // "separate": selektory widocznych elementów, z których żadne dwa nie mogą na siebie nachodzić.
+// "prelude": kod wykonywany na każdej wczytanej stronie przed jej skryptami — pomocnicze funkcje dla "eval".
 // viewport: { "width": 412, "height": 915, "dpr": 2.625, "mobile": true } albo nazwa z VIEWPORTS.
 // "goto" jest względne wobec adresu aplikacji; "block" blokuje pasujące adresy (test braku pliku lub biblioteki).
 
@@ -44,6 +52,8 @@ const LOAD_TIMEOUT_MS = 10_000;
 const POLL_MS = 100;
 const DEFAULT_WAIT_MS = 300;
 const AFTER_EVAL_MS = 150; // czas na odmalowanie po kliknięciu wykonanym w eval
+const AFTER_POINTER_MS = 150; // czas na odmalowanie po przeciągnięciu
+const POINTER_STEPS = 8; // ruchy na odcinek ścieżki przeciągnięcia, gdy scenariusz nie poda "steps"
 const EXIT_FAIL = 1;
 const EXIT_BLOCKED = 2;
 
@@ -67,7 +77,7 @@ const DEFAULT_PAGES = [
     action: "document.querySelector('.start__create').click()",
     separate: ['.host__panel', '.host__actions'],
   },
-  { name: 'guest', path: './?room=TEST', separate: ['.guest__bar', '.guest__sheet'] },
+  { name: 'guest', path: './?room=TEST', separate: ['.guest__bar', '.guest__sheet', '.guest__tools'] },
 ];
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -362,11 +372,47 @@ async function runScenario(cdp, scenario, baseUrl) {
   for (const domain of ['Runtime', 'Log', 'Page', 'Network']) await cdp.send(`${domain}.enable`);
   await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
   if (scenario.block?.length) await cdp.send('Network.setBlockedURLs', { urls: scenario.block });
+  if (scenario.prelude) await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: scenario.prelude });
 
   const evaluate = async (expression) => {
     const { result, exceptionDetails } = await cdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
     if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
     return result.value;
+  };
+
+  // Przeciągnięcie zdarzeniami wejścia protokołu DevTools: przeglądarka traktuje je jak ruch prawdziwej
+  // myszy albo palca. Punkty ścieżki to ułamki prostokąta elementu docelowego, przeliczane na piksele CSS.
+  const drag = async ({ type = 'mouse', target, path, steps = POINTER_STEPS, holdMs = 0 }) => {
+    if (!['mouse', 'touch'].includes(type)) throw new Error(`nieznany rodzaj wskaźnika „${type}”`);
+    if (!Array.isArray(path) || path.length === 0) throw new Error('przeciągnięcie bez ścieżki');
+    const box = await evaluate(
+      `(() => { const r = document.querySelector(${JSON.stringify(target)})?.getBoundingClientRect();` +
+        ' return r && { x: r.left, y: r.top, w: r.width, h: r.height }; })()',
+    );
+    if (!box) throw new Error(`brak elementu „${target}”`);
+    const at = ([fx, fy]) => ({ x: box.x + fx * box.w, y: box.y + fy * box.h });
+    const points = [at(path[0])];
+    for (let i = 1; i < path.length; i += 1) {
+      const [from, to] = [at(path[i - 1]), at(path[i])];
+      for (let s = 1; s <= steps; s += 1) {
+        points.push({ x: from.x + ((to.x - from.x) * s) / steps, y: from.y + ((to.y - from.y) * s) / steps });
+      }
+    }
+    const last = points.at(-1);
+    if (type === 'touch') {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [points[0]] });
+      await sleep(holdMs);
+      for (const point of points.slice(1)) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    } else {
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...points[0] });
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...points[0], button: 'left', buttons: 1, clickCount: 1 });
+      await sleep(holdMs);
+      for (const point of points.slice(1)) {
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point, button: 'left', buttons: 1 });
+      }
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...last, button: 'left', buttons: 0, clickCount: 1 });
+    }
   };
 
   for (const [index, step] of scenario.steps.entries()) {
@@ -396,6 +442,14 @@ async function runScenario(cdp, scenario, baseUrl) {
       }
     }
     await sleep(step.wait ?? DEFAULT_WAIT_MS);
+    if (step.pointer) {
+      try {
+        for (const gesture of [step.pointer].flat()) await drag(gesture);
+      } catch (error) {
+        problems.push(`[${label}] przeciągnięcie: ${error.message.split('\n')[0]}`);
+      }
+      await sleep(AFTER_POINTER_MS);
+    }
     if (step.eval) {
       try {
         const value = await evaluate(step.eval);

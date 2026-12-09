@@ -1,4 +1,13 @@
-/* Widok gościa: pasek statusu u góry, pod nim kartka o stałych proporcjach, wpisana w resztę ekranu. */
+/* Widok gościa: pasek statusu u góry, pod nim kartka o proporcjach rysunku, wpisana w resztę ekranu,
+   i przyciski poprawiania (w pionie pod kartką, w poziomie w pasku u góry). */
+
+/* Odświeżenie przeciągnięciem w dół skasowałoby rysunek (sesja bez zapisu, D-05). Na kartce blokuje je
+   już touch-action z input.js; tu — także przy pociągnięciu za pasek. Chrome bierze to ustawienie
+   z elementu głównego, a starsze wersje z body — stąd oba. Inne gesty (np. powiększanie) zostają. */
+html:has(.guest),
+html:has(.guest) body {
+  overscroll-behavior: none;
+}
 
 .guest {
   /* fixed + inset: 0 trzyma widok dokładnie w widocznej części ekranu, także przy chowanym pasku adresu */
@@ -8,11 +17,13 @@
   display: grid;
   /* Jawna kolumna minmax(0, 1fr): bez niej zbyt szeroki pasek poszerzałby siatkę, a z nią kartkę (100cqw) */
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas: "bar" "stage" "tools";
   padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
 }
 
 .guest__bar {
+  grid-area: bar;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -41,6 +52,7 @@
 }
 
 .guest__stage {
+  grid-area: stage;
   /* Kontener z wymiarami: kartka liczy swój rozmiar z dostępnej szerokości i wysokości (cqw/cqh) */
   container-type: size;
   display: grid;
@@ -50,7 +62,7 @@
 
 .guest__sheet {
   /* Największy prostokąt o proporcjach kartki, który mieści się w kontenerze.
-     --sheet-aspect ustawia guest-ui.js z app-config.js; celowo bez wartości zapasowej,
+     --sheet-aspect ustawia guest-ui.js z modelu rysunku (D-14); celowo bez wartości zapasowej,
      żeby brak zmiennej był widoczny od razu, a nie ukryty pod domyślnymi proporcjami. */
   width: min(100cqw, 100cqh * var(--sheet-aspect));
   aspect-ratio: var(--sheet-aspect);
@@ -75,4 +87,39 @@
   text-align: center;
   pointer-events: none;
   user-select: none;
+}
+
+/* Cofnij i Wyczyść: w pionie pod kartką, pod kciukiem, na całą szerokość */
+.guest__tools {
+  grid-area: tools;
+  display: flex;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: 0 var(--space-3) var(--space-3);
+}
+
+.guest__tools .button {
+  flex: 1 1 0;
+  max-width: 220px;
+  padding: 0 var(--space-4);
+}
+
+/* W poziomie wysokość jest najcenniejsza: przyciski idą do paska u góry, obok statusu,
+   a kartka dostaje całą resztę ekranu */
+@media (orientation: landscape) {
+  .guest {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: "bar tools" "stage stage";
+  }
+
+  .guest__tools {
+    align-items: center;
+    padding: var(--space-2) var(--space-4) var(--space-2) 0;
+  }
+
+  .guest__tools .button {
+    flex: none;
+    min-height: 40px;
+  }
 }
