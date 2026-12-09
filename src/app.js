@@ -6,7 +6,7 @@
 import { logger } from './utils/logger.js';
 import {
   createGuestId,
-  createGuestSession,
+  createGuestConnection,
   createHostSession,
   guestSearch,
   guestUrl,
@@ -15,6 +15,7 @@ import {
   roomCodeFromInput,
   roomCodeFromSearch,
 } from './network/network.js';
+import { keepDrawing } from './drawing/drawing-storage.js';
 import { createDrawing } from './drawing/strokes.js';
 import { createStartView } from './ui/start-ui.js';
 import { createHostView } from './ui/host-ui.js';
@@ -28,6 +29,10 @@ const HOST_HISTORY_STATE = 'host';
 // Identyfikator gościa w pamięci karty: ta sama karta po odświeżeniu to ten sam gość, więc host podmienia
 // jego połączenie, zamiast odmawiać (D-01); nowa karta to nowy gość.
 const GUEST_ID_KEY = 'live-creature.guestId';
+
+// Kod pokoju hosta w pamięci karty: odświeżona strona hosta odzyskuje ten sam pokój, a gość — który zna tylko
+// ten kod — wraca do niego sam. „Wstecz” (wyjście z widoku hosta) zamyka pokój i zapomina kod.
+const HOST_ROOM_KEY = 'live-creature.hostRoom';
 
 /**
  * Uruchamia aplikację w podanym kontenerze.
@@ -102,13 +107,16 @@ export function startApp(root) {
 
 /**
  * Ekran hosta: widok i sesja sieci, która tworzy pokój. Pokój żyje tyle, co ekran — wyjście z widoku
- * („Wstecz”) zamyka sesję, a ponowna próba po błędzie tworzy nowy pokój z nowym kodem. Rysunek gościa
- * wypełnia sesja, a widok go pokazuje; nowa sesja dostaje ten sam model, bo gość i tak zaczyna od migawki.
+ * („Wstecz”) zamyka sesję i zapomina kod — a odświeżenie strony go nie kończy: kod czeka w pamięci karty
+ * i nowa sesja zaczyna od niego. Ponowna próba po błędzie też zaczyna od zapamiętanego kodu; bez niego
+ * tworzy pokój z nowym. Rysunek gościa wypełnia sesja, a widok go pokazuje; nowa sesja dostaje ten sam model,
+ * bo gość i tak zaczyna od migawki.
  * @param {HTMLElement} root
  */
 function openHostScreen(root) {
   const drawing = createDrawing();
   const view = createHostView(root, { drawing });
+  const storage = tabStorage();
   let session = null;
   let unsubscribe = () => {};
 
@@ -132,41 +140,54 @@ function openHostScreen(root) {
   function open() {
     unsubscribe();
     session?.close();
-    session = createHostSession({ drawing });
+    session = createHostSession({ drawing, roomCode: readTabItem(storage, HOST_ROOM_KEY) });
     unsubscribe = session.subscribe((event) => {
-      if (event.type === 'state') showState(event);
+      if (event.type !== 'state') return;
+      if (event.roomCode) writeTabItem(storage, HOST_ROOM_KEY, event.roomCode);
+      showState(event);
     });
     session.open();
   }
   open();
 
+  // Powrót sieci albo na kartę: pokój, który stracił serwer, rejestruje się od razu.
+  const nudge = () => session.nudge();
+  const onVisibility = () => {
+    if (document.visibilityState === 'visible') nudge();
+  };
+  window.addEventListener('online', nudge);
+  document.addEventListener('visibilitychange', onVisibility);
+
   return {
     focus: view.focus,
     destroy() {
+      window.removeEventListener('online', nudge);
+      document.removeEventListener('visibilitychange', onVisibility);
       unsubscribe();
       session.close();
+      removeTabItem(storage, HOST_ROOM_KEY);
       view.destroy();
     },
   };
 }
 
 /**
- * Ekran gościa: widok z kartką i sesja sieci. Rysunek żyje dłużej niż sesja — ponowna próba połączenia
- * tworzy nową sesję (sesje są jednorazowe, network.js), a kreski zostają (§1.2); sesja wysyła je hostowi.
+ * Ekran gościa: widok z kartką i połączenie z pokojem. Rysunek żyje dłużej niż pojedyncza sesja — po zerwaniu
+ * połączenie samo tworzy nowe (network.js), a kreski zostają (§1.2) i każda nowa sesja wysyła je hostowi.
  * @param {HTMLElement} root
  * @param {string} roomCode poprawny kod pokoju
  * @param {{ onChangeCode: () => void }} actions
  */
 function openGuestScreen(root, roomCode, { onChangeCode }) {
   const drawing = createDrawing();
+  // Rysunek tej karty sprzed odświeżenia (D-05) — zanim powstanie widok i połączenie, które wyśle go hostowi.
+  const kept = keepDrawing(drawing, { roomCode, storage: tabStorage() });
   const view = createGuestView(root, { roomCode, drawing });
-  const guestId = rememberedGuestId();
-  let session = null;
-  let unsubscribe = () => {};
+  const connection = createGuestConnection({ guestId: rememberedGuestId(), drawing });
 
   const handlers = {
-    retry: () => connect(),
-    reconnect: () => connect(),
+    retry: () => connection.retry(),
+    reconnect: () => connection.retry(),
     'change-code': () => onChangeCode(),
     reload: () => window.location.reload(),
   };
@@ -180,24 +201,68 @@ function openGuestScreen(root, roomCode, { onChangeCode }) {
     }
   };
 
-  function connect() {
-    unsubscribe();
-    session?.close();
-    session = createGuestSession({ guestId, drawing });
-    unsubscribe = session.subscribe((event) => {
-      if (event.type === 'state') showState(event);
-    });
-    session.join(roomCode);
-  }
-  connect();
+  const unsubscribe = connection.subscribe((event) => {
+    if (event.type === 'state') showState(event);
+  });
+  connection.join(roomCode);
+
+  // Powrót sieci albo powrót na kartę (telefon odblokowany, gość wrócił z innej aplikacji): próba od razu,
+  // bez czekania na kolejny odstęp — w tle przeglądarka i tak spowalnia zegary. Ukrycie karty i odświeżenie
+  // zapisują rysunek od razu: ukrytą kartę Android może wyrzucić z pamięci bez kolejnego zdarzenia.
+  const nudge = () => connection.nudge();
+  const saveNow = () => kept.save();
+  const onVisibility = () => (document.visibilityState === 'visible' ? nudge() : saveNow());
+  window.addEventListener('online', nudge);
+  window.addEventListener('pagehide', saveNow);
+  document.addEventListener('visibilitychange', onVisibility);
 
   return {
     destroy() {
+      window.removeEventListener('online', nudge);
+      window.removeEventListener('pagehide', saveNow);
+      document.removeEventListener('visibilitychange', onVisibility);
       unsubscribe();
-      session.close();
+      connection.close();
+      kept.destroy();
       view.destroy();
     },
   };
+}
+
+// Pamięć karty (sessionStorage) albo null, gdy przeglądarka jej nie daje (np. zablokowane dane witryn) —
+// wtedy wszystko działa, tylko odświeżenie zaczyna rysunek od nowa.
+function tabStorage() {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+// Odczyt, zapis i usunięcie wpisu pamięci karty; bez pamięci (albo przy jej błędzie, np. pełnej) — nic,
+// a aplikacja działa dalej, tylko bez przywracania po odświeżeniu.
+function readTabItem(storage, key) {
+  try {
+    return storage?.getItem(key) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function writeTabItem(storage, key, value) {
+  try {
+    storage?.setItem(key, value);
+  } catch (error) {
+    logger.warn('app', error);
+  }
+}
+
+function removeTabItem(storage, key) {
+  try {
+    storage?.removeItem(key);
+  } catch (error) {
+    logger.warn('app', error);
+  }
 }
 
 // Bez dostępu do sessionStorage (np. zablokowanego przez przeglądarkę) gość dostaje nowy identyfikator

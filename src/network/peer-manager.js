@@ -173,11 +173,17 @@ function whenOpen(conn) {
  *   id: string,
  *   listen: (listener: (event: PeerEvent) => void) => void,
  *   connect: (roomCode: string) => Promise<Link>,
+ *   reconnect: () => boolean,
  *   destroy: () => void,
  * }} PeerHandle
- * @typedef {{ type: 'incoming', link: Link } | { type: 'signaling-lost' } | { type: 'error', error: Error }} PeerEvent
+ *   `reconnect` — po utracie serwera rejestruje peera ponownie pod tym samym identyfikatorem (wynik przychodzi
+ *   jako `signaling-restored` albo kolejne `signaling-lost`); false, gdy peer nie jest odłączony od serwera
+ *   (np. ponowna rejestracja właśnie trwa) albo jest już zamknięty.
+ * @typedef {{ type: 'incoming', link: Link } | { type: 'signaling-lost' } | { type: 'signaling-restored' }
+ *   | { type: 'error', error: Error }} PeerEvent
  *   `incoming` — u hosta otwarte połączenie od gościa; `signaling-lost` — utrata serwera sygnalizacji
- *   (otwarte połączenia działają dalej, ale nowe nie powstaną); `error` — błąd z kodem w `error.code`.
+ *   (otwarte połączenia działają dalej, ale nowe nie powstaną); `signaling-restored` — peer znów jest
+ *   zarejestrowany po reconnect(); `error` — błąd z kodem w `error.code`.
  */
 
 /**
@@ -231,6 +237,11 @@ export async function openPeer({ roomCode } = {}, { loadLibrary = loadPeerLibrar
     };
 
     peer.on('open', (id) => {
+      // Kolejne `open` to udana ponowna rejestracja po reconnect() — ten sam identyfikator, ten sam uchwyt.
+      if (opened) {
+        if (!destroyed) events.emit({ type: 'signaling-restored' });
+        return;
+      }
       clearTimeout(timer);
       opened = true;
       resolve({
@@ -245,6 +256,19 @@ export async function openPeer({ roomCode } = {}, { loadLibrary = loadPeerLibrar
           return pending.promise.finally(() => {
             pending = null;
           });
+        },
+        // Serwer pamięta peera po identyfikatorze i tokenie tej instancji, więc ponowna rejestracja odzyskuje
+        // identyfikator także wtedy, gdy serwer nie zauważył jeszcze zerwania. PeerJS rzuca wyjątkiem, gdy peer
+        // nie jest odłączony — stąd sprawdzenie przed wywołaniem.
+        reconnect() {
+          if (destroyed || peer.destroyed || !peer.disconnected) return false;
+          try {
+            peer.reconnect();
+            return true;
+          } catch (error) {
+            logger.warn('peer', error);
+            return false;
+          }
         },
         destroy() {
           destroyed = true;

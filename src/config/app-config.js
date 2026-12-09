@@ -44,6 +44,9 @@ export const APP_CONFIG = Object.freeze({
     // Myszą i rysikiem dwa razy mniej (decyzja użytkownika po teście na komputerze): wskazują dokładnie,
     // a kartka na ekranie komputera jest większa. Nieznany rodzaj wskaźnika — jak palec.
     eraserRadius: Object.freeze({ touch: 40, mouse: 20, pen: 20 }),
+    // Zapis rysunku gościa w pamięci karty (drawing-storage.js) najwyżej raz na tyle: starcie gumką to dziesiątki
+    // zmian na sekundę, a każdy zapis to cały rysunek w JSON. Ukrycie i zamknięcie strony zapisują od razu.
+    saveDelayMs: 500,
   }),
   room: Object.freeze({
     // Kod przepisuje człowiek z ekranu hosta, więc jest krótki. Ponad 200 tysięcy kombinacji wystarcza:
@@ -99,6 +102,19 @@ export const APP_CONFIG = Object.freeze({
     maxRoomCodeAttempts: 5,
     // Powitanie po otwarciu połączenia (hello → welcome albo reject) to jedna wymiana wiadomości.
     handshakeTimeoutMs: 5_000,
+    // Puls przyjętego połączenia (network.js): co tyle każda strona wysyła `ping`, a druga od razu odpowiada
+    // `pong`. Zerwanie, którego WebRTC nie zgłasza od razu albo wcale (telefon bez zasięgu, uśpiony laptop —
+    // chwilowy stan ICE `disconnected` niczego nie zamyka), wykrywa dopiero cisza.
+    heartbeatIntervalMs: 2_000,
+    // Tyle ciszy (żadnej ramki) znaczy zerwanie. Pięć pulsów: krótki zator w sieci komórkowej nie przerywa
+    // rysowania, a martwe połączenie widać po ok. 10 s.
+    heartbeatTimeoutMs: 10_000,
+    // Samoczynne ponowne łączenie gościa po zerwaniu (network.js): odstępy kolejnych prób, ostatni się
+    // powtarza. Pierwsza szybko — zwykle to chwilowa utrata zasięgu — potem rzadziej, bez zasypywania serwera.
+    reconnectDelaysMs: Object.freeze([1_000, 2_000, 4_000, 8_000, 15_000]),
+    // Próba, która zaczęłaby się później niż tyle po zerwaniu, już się nie zaczyna: gość widzi „Połącz ponownie”.
+    // Powrót sieci albo powrót na kartę zaczyna próby od nowa.
+    reconnectWindowMs: 60_000,
     // Odstęp między wysłaniem pożegnania lub odmowy a zamknięciem połączenia: PeerJS zamyka całe połączenie
     // WebRTC od razu, więc wiadomość wysłana tuż przed zamknięciem mogłaby nie dojść.
     closeLingerMs: 500,

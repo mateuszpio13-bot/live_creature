@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { NOTICE_ACTIONS, STATUS_STATES, connectionNotice, statusLabel } from '../../src/ui/status-ui.js';
 
 test('każdy stan ma opis dla hosta i dla gościa', () => {
-  assert.deepEqual(STATUS_STATES, ['idle', 'waiting', 'connecting', 'connected', 'disconnected', 'error']);
+  assert.deepEqual(STATUS_STATES, ['idle', 'waiting', 'connecting', 'connected', 'reconnecting', 'disconnected', 'error']);
   for (const role of ['host', 'guest']) {
     for (const state of STATUS_STATES) assert.ok(statusLabel(role, state).length > 0);
   }
@@ -30,6 +30,7 @@ const GUEST_CODES = [
   'protocol',
   'handshake',
   'room-closed',
+  'room-gone',
   'disconnected',
 ];
 

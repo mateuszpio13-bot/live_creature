@@ -136,12 +136,14 @@ input {
 .status[data-state="waiting"] { --status-color: var(--state-waiting); }
 .status[data-state="connecting"] { --status-color: var(--state-connecting); }
 .status[data-state="connected"] { --status-color: var(--state-connected); }
+.status[data-state="reconnecting"] { --status-color: var(--state-connecting); }
 .status[data-state="disconnected"] { --status-color: var(--state-error); }
 .status[data-state="error"] { --status-color: var(--state-error); color: var(--state-error); }
 
 /* Pulsowanie mówi, że coś się dzieje — tylko w stanach przejściowych */
 .status[data-state="waiting"] .status__dot,
-.status[data-state="connecting"] .status__dot {
+.status[data-state="connecting"] .status__dot,
+.status[data-state="reconnecting"] .status__dot {
   animation: status-pulse 1.2s ease-in-out infinite;
 }
 

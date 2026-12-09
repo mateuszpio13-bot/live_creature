@@ -1,0 +1,87 @@
+{
+  "signaling": true,
+  "prelude": "/* Host i gość to dwie ramki <iframe> jednej karty, a strona startowa pod nimi jest tylko pojemnikiem: odświeżenie ramki hosta nie rusza gościa, narzędzie widzi błędy obu stron, a mysz trafia do ramek („frame” w kroku). Ramki dzielą sessionStorage karty. Pusta strona about:blank (przejście w goto) nie ma pamięci karty. */ window.q = (s) => document.querySelector(s); window.waitUntil = (check, what, ms = 12000) => new Promise((done, fail) => { const start = Date.now(); const tick = () => { let ok = false; try { ok = check(); } catch {} if (ok) done(Date.now() - start); else if (Date.now() - start > ms) fail(new Error('nie doczekałem się: ' + what)); else setTimeout(tick, 50); }; tick(); }); window.frame = (name) => q('iframe[name=' + name + ']'); window.hostDoc = () => frame('h1')?.contentDocument; window.guestDoc = () => frame('g1')?.contentDocument; window.hostState = () => hostDoc()?.querySelector('.host__status [role=status]')?.dataset.state; window.guestState = () => guestDoc()?.querySelector('.guest__status [role=status]')?.dataset.state; window.guestNotice = () => { const n = guestDoc()?.querySelector('.notice:not([hidden])'); return n ? { title: n.querySelector('.notice__title').textContent, actions: [...n.querySelectorAll('.notice__actions button')].map((b) => b.textContent) } : null; }; window.hostCode = () => { const el = hostDoc()?.querySelector('.room__code'); return el && !el.classList.contains('room__code--empty') ? el.textContent : null; }; window.addFrame = (name, src, place) => { const f = document.createElement('iframe'); f.name = name; f.src = src; f.style.cssText = 'position:fixed;top:16px;border:0;z-index:10;box-shadow:0 0 0 2px #556;' + place; document.body.append(f); }; window.forgetTab = () => { for (const key of ['live-creature.hostRoom', 'live-creature.guestId', 'live-creature.guestDrawing']) sessionStorage.removeItem(key); }; /* Porównanie kartek jak w live-drawing.json: obie zmniejszone do tej samej siatki; komórka z tuszem po jednej stronie i pusta po drugiej to różnica. */ window.hostCanvas = () => hostDoc().querySelector('.host__sheet canvas'); window.guestCanvas = () => guestDoc().querySelector('.guest__sheet canvas'); window.pixels = (canvas, w, h) => { const t = document.createElement('canvas'); t.width = w; t.height = h; const g = t.getContext('2d'); g.drawImage(canvas, 0, 0, w, h); return g.getImageData(0, 0, w, h).data; }; window.compareSheets = () => { const h = hostCanvas(), W = 120, H = Math.round((W * h.height) / h.width); const a = pixels(h, W, H), b = pixels(guestCanvas(), W, H); let hostInk = 0, guestInk = 0, diff = 0; for (let i = 3; i < a.length; i += 4) { if (a[i] > 60) hostInk += 1; if (b[i] > 60) guestInk += 1; if ((a[i] > 140 && b[i] < 20) || (b[i] > 140 && a[i] < 20)) diff += 1; } return { hostInk, guestInk, diff }; }; window.expectSame = async (what) => { await waitUntil(() => compareSheets().diff === 0 && compareSheets().hostInk > 0, 'tego samego rysunku u hosta (' + what + ')', 3000); return compareSheets(); }; /* Zapis stanów gościa co 50 ms — krok sprawdza potem, że gość naprawdę łączył się ponownie. */ window.watchGuest = () => { const seen = (window.guestStates = new Set()); clearInterval(window.guestWatch); window.guestWatch = setInterval(() => seen.add(guestState()), 50); }; /* Zerwania w teście (E3-07): gniazda WebSocket (serwer sygnalizacji) i kanały danych tworzone w każdej ramce. Zamknięcie gniazda PeerJS widzi jak utratę serwera. */ window.sockets = []; (() => { const Native = window.WebSocket; window.WebSocket = class extends Native { constructor(...args) { super(...args); window.sockets.push(this); } }; })(); window.dataChannels = []; (() => { const create = RTCPeerConnection.prototype.createDataChannel; RTCPeerConnection.prototype.createDataChannel = function (...args) { const channel = create.apply(this, args); window.dataChannels.push(channel); return channel; }; })();",
+  "steps": [
+    {
+      "label": "host i gość w osobnych ramkach — połączeni",
+      "viewport": {
+        "width": 1600,
+        "height": 720,
+        "dpr": 1,
+        "mobile": false
+      },
+      "goto": "./",
+      "eval": "(async () => { forgetTab(); addFrame('h1', './', 'left:16px;width:900px;height:640px'); await waitUntil(() => hostDoc()?.querySelector('.start__create'), 'ekranu startowego w ramce hosta'); hostDoc().querySelector('.start__create').click(); await waitUntil(() => hostState() === 'waiting' && hostCode(), 'pokoju hosta'); window.roomCode = hostCode(); if (sessionStorage.getItem('live-creature.hostRoom') !== roomCode) throw new Error('kod pokoju nie trafił do pamięci karty'); addFrame('g1', './?room=' + roomCode, 'right:16px;width:360px;height:620px'); const ms = await waitUntil(() => guestState() === 'connected' && hostState() === 'connected', 'połączenia gościa'); return 'pokój ' + roomCode + ', gość połączony po ' + ms + ' ms'; })()"
+    },
+    {
+      "label": "gość rysuje — host ma ten sam rysunek",
+      "pointer": {
+        "type": "mouse",
+        "frame": "iframe[name=g1]",
+        "target": ".guest__sheet canvas",
+        "path": [
+          [
+            0.15,
+            0.2
+          ],
+          [
+            0.85,
+            0.25
+          ],
+          [
+            0.8,
+            0.7
+          ],
+          [
+            0.3,
+            0.8
+          ]
+        ],
+        "steps": 14
+      },
+      "eval": "(async () => { const { hostInk } = await expectSame('kreski'); if (hostInk < 50) throw new Error('za mało tuszu: ' + hostInk); return 'rysunki zgodne (' + hostInk + ' komórek tuszu)'; })()"
+    },
+    {
+      "label": "odświeżenie strony hosta",
+      "eval": "(() => { window.before = { code: hostCode(), ink: compareSheets().hostInk, doc: hostDoc(), at: Date.now() }; watchGuest(); frame('h1').contentWindow.location.reload(); return 'ramka hosta odświeżana, kod ' + before.code; })()"
+    },
+    {
+      "label": "host odzyskuje ten sam kod, gość wraca sam i przywraca u niego rysunek",
+      "eval": "(async () => { await waitUntil(() => hostDoc() !== before.doc && hostDoc()?.readyState === 'complete' && hostState() === 'connected' && guestState() === 'connected', 'hosta i gościa po odświeżeniu hosta', 14000); const ms = Date.now() - before.at; clearInterval(guestWatch); if (hostCode() !== before.code) throw new Error('kod po odświeżeniu: ' + hostCode() + ', był ' + before.code); if (!guestStates.has('reconnecting')) throw new Error('gość nie łączył się ponownie: ' + [...guestStates].join(', ')); const { hostInk } = await expectSame('rysunku po odświeżeniu hosta'); if (Math.abs(hostInk - before.ink) > 2) throw new Error('tusz hosta przed/po: ' + before.ink + '/' + hostInk); return 'ten sam kod ' + before.code + '; połączenie wróciło ' + ms + ' ms po odświeżeniu; rysunek zgodny'; })()",
+      "checkOverflow": true,
+      "shot": "host-refresh"
+    },
+    {
+      "label": "utrata serwera sygnalizacji u hosta — pokój rejestruje się ponownie",
+      "eval": "(async () => { const win = frame('h1').contentWindow; const open = win.sockets.filter((s) => s.readyState === 1); if (open.length !== 1) throw new Error('otwarte gniazda hosta: ' + open.length); const count = win.sockets.length; open[0].close(); const ms = await waitUntil(() => win.sockets.length > count && win.sockets.at(-1).readyState === 1, 'nowego gniazda hosta', 8000); if (hostState() !== 'connected') throw new Error('stan hosta przy gościu: ' + hostState()); return 'nowe gniazdo po ' + ms + ' ms; gość cały czas połączony'; })()"
+    },
+    {
+      "label": "zerwanie kanału po powrocie serwera — gość znajduje pokój i wraca",
+      "eval": "(async () => { const channels = frame('g1').contentWindow.dataChannels.filter((c) => c.readyState === 'open'); if (channels.length !== 1) throw new Error('otwarte kanały gościa: ' + channels.length); watchGuest(); channels[0].close(); const ms = await waitUntil(() => guestStates.has('reconnecting') && guestState() === 'connected' && hostState() === 'connected', 'ponownego połączenia', 14000); clearInterval(guestWatch); await expectSame('po ponownym połączeniu'); if (hostCode() !== roomCode) throw new Error('kod się zmienił: ' + hostCode()); return 'gość wrócił po ' + ms + ' ms — pokój jest na serwerze'; })()"
+    },
+    {
+      "label": "„Wstecz” u hosta zamyka pokój i zapomina kod; „Dalej” — nowy pokój",
+      "eval": "(async () => { frame('h1').contentWindow.history.back(); await waitUntil(() => hostDoc().querySelector('.start__create'), 'ekranu startowego w ramce hosta', 5000); if (sessionStorage.getItem('live-creature.hostRoom') !== null) throw new Error('kod pokoju został w pamięci karty'); await waitUntil(() => guestState() === 'disconnected' && guestNotice()?.title === 'Host zamknął pokój', 'komunikatu o zamknięciu pokoju u gościa', 5000); const actions = guestNotice().actions.join(', '); if (actions !== 'Wpisz inny kod') throw new Error('przyciski u gościa: ' + actions); frame('h1').contentWindow.history.forward(); await waitUntil(() => hostState() === 'waiting' && hostCode(), 'nowego pokoju', 12000); if (hostCode() === roomCode) throw new Error('po „Dalej” ten sam kod'); window.roomCode = hostCode(); return 'stary pokój zamknięty (gość: ' + guestState() + ', „' + guestNotice().title + '”), nowy pokój ' + roomCode; })()",
+      "shot": "guest-room-closed"
+    },
+    {
+      "label": "gość w nowym pokoju",
+      "eval": "(async () => { frame('g1').src = './?room=' + roomCode; const ms = await waitUntil(() => guestState() === 'connected' && hostState() === 'connected', 'gościa w nowym pokoju'); return 'gość połączony z ' + roomCode + ' po ' + ms + ' ms'; })()"
+    },
+    {
+      "label": "host zamyka kartę — gość nie odróżni tego od odświeżenia i łączy się ponownie",
+      "eval": "(async () => { frame('h1').remove(); window.closedAt = Date.now(); watchGuest(); const ms = await waitUntil(() => guestState() === 'reconnecting', 'ponownego łączenia u gościa', 12000); return 'gość łączy się ponownie po ' + ms + ' ms'; })()"
+    },
+    {
+      "label": "seria prób trwa (okno 60 s)",
+      "wait": 40000,
+      "eval": "(async () => { await waitUntil(() => guestState() !== 'reconnecting', 'końca serii', 12000).catch(() => null); return 'po ' + Math.round((Date.now() - closedAt) / 1000) + ' s gość: ' + guestState(); })()"
+    },
+    {
+      "label": "po serii bez pokoju — „Pokoju już nie ma” z „Połącz ponownie” i „Wpisz inny kod”",
+      "eval": "(async () => { await waitUntil(() => guestState() === 'disconnected', 'końca serii prób', 14000); clearInterval(guestWatch); const s = Math.round((Date.now() - closedAt) / 1000); if (s > 65) throw new Error('seria trwała ' + s + ' s'); const notice = guestNotice(); if (notice?.title !== 'Pokoju już nie ma') throw new Error('komunikat: ' + JSON.stringify(notice)); if (notice.actions.join(', ') !== 'Połącz ponownie, Wpisz inny kod') throw new Error('przyciski: ' + notice.actions.join(', ')); if ([...guestStates].includes('error')) throw new Error('stan error w trakcie serii'); return 'koniec serii po ' + s + ' s: „' + notice.title + '” (' + notice.actions.join(', ') + ')'; })()",
+      "checkOverflow": true,
+      "shot": "guest-room-gone"
+    }
+  ]
+}

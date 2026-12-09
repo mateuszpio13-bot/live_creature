@@ -69,6 +69,18 @@ function fakeLibrary() {
       this.connections.push(connection);
       return connection;
     }
+    // Jak w PeerJS: ponownie rejestruje się tylko peer odłączony od serwera, a niezamknięty; inaczej wyjątek.
+    reconnect() {
+      if (!this.disconnected || this.destroyed) throw new Error('Peer nie jest odłączony od serwera.');
+      this.reconnects = (this.reconnects ?? 0) + 1;
+      this.disconnected = false;
+    }
+    // Utrata serwera w PeerJS: błąd `network`, a potem `disconnected`.
+    loseServer() {
+      this.emit('error', { type: 'network' });
+      this.disconnected = true;
+      this.emit('disconnected', this.requestedId);
+    }
     destroy() {
       if (this.destroyed) return;
       this.destroyed = true;
@@ -288,4 +300,27 @@ test('destroy: zamyka peera, przerywa łączenie i nie zgłasza własnego zamkni
   assert.ok(peer.connections[0].closed);
   peer.emit('error', { type: 'network' });
   assert.deepEqual(events, []);
+});
+
+test('utrata serwera: reconnect rejestruje peera ponownie, a udana rejestracja to signaling-restored', async () => {
+  const { peer, handle, events } = await openedPeer({ roomCode: 'K7QM', id: 'live-creature-K7QM' });
+  assert.equal(handle.reconnect(), false, 'peer połączony z serwerem');
+  peer.loseServer();
+  assert.deepEqual(
+    events.map((event) => event.error?.code ?? event.type),
+    ['signaling', 'signaling-lost'],
+  );
+  assert.equal(handle.reconnect(), true);
+  assert.equal(peer.reconnects, 1);
+  assert.equal(handle.reconnect(), false, 'rejestracja już trwa');
+  peer.emit('open', 'live-creature-K7QM');
+  assert.equal(events.at(-1).type, 'signaling-restored');
+  assert.equal(handle.id, 'live-creature-K7QM');
+
+  peer.loseServer();
+  handle.destroy();
+  assert.equal(handle.reconnect(), false, 'zamknięty peer nie wraca');
+  const count = events.length;
+  peer.emit('open', 'live-creature-K7QM');
+  assert.equal(events.length, count);
 });

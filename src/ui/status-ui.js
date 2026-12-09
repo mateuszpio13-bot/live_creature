@@ -4,7 +4,15 @@
 
 import { logger } from '../utils/logger.js';
 
-export const STATUS_STATES = Object.freeze(['idle', 'waiting', 'connecting', 'connected', 'disconnected', 'error']);
+export const STATUS_STATES = Object.freeze([
+  'idle',
+  'waiting',
+  'connecting',
+  'connected',
+  'reconnecting',
+  'disconnected',
+  'error',
+]);
 
 const LABELS = Object.freeze({
   host: {
@@ -12,6 +20,7 @@ const LABELS = Object.freeze({
     waiting: 'Czekam na gościa',
     connecting: 'Gość się łączy…',
     connected: 'Gość połączony',
+    reconnecting: 'Łączę ponownie…',
     disconnected: 'Rozłączono',
     error: 'Błąd połączenia',
   },
@@ -20,6 +29,8 @@ const LABELS = Object.freeze({
     waiting: 'Czekam na hosta',
     connecting: 'Łączę z pokojem…',
     connected: 'Połączono',
+    // Po zerwaniu gość łączy się sam (network.js) — rysuje dalej, a host dostanie rysunek po połączeniu.
+    reconnecting: 'Łączę ponownie…',
     disconnected: 'Rozłączono',
     error: 'Nie udało się połączyć',
   },
@@ -143,6 +154,15 @@ const NOTICES = Object.freeze({
       title: 'Host zamknął pokój',
       text: 'Jeśli chcecie rysować dalej, poproś hosta o nowy kod.',
       actions: ['change-code'],
+    },
+    // Koniec serii prób bez pokoju na serwerze: zamknięta karta hosta albo host bez internetu — tego strona
+    // nie odróżni, więc gość może jeszcze spróbować albo wpisać nowy kod.
+    'room-gone': {
+      title: 'Pokoju już nie ma',
+      text:
+        'Host zamknął stronę albo stracił internet. Rysunek został na tym urządzeniu — gdy host wróci, ' +
+        'połącz się ponownie; jeśli dostaniesz nowy kod, wpisz go.',
+      actions: ['reconnect', 'change-code'],
     },
     disconnected: {
       title: 'Połączenie zerwane',
