@@ -25,6 +25,42 @@ export function backingSize(cssWidth, cssHeight, dpr) {
 }
 
 /**
+ * Ustawia na kontekście przejście z jednostek rysunku do pikseli CSS: kartka wpisana w obszar `size`
+ * z zachowaniem proporcji i wyśrodkowana. Wspólne dla kartki i sceny stworka — bez save/restore,
+ * o to dba wołający.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {{ width: number, height: number }} drawing wymiary kartki (K-1)
+ * @param {{ width: number, height: number }} size obszar w pikselach CSS
+ */
+export function applySheetTransform(ctx, drawing, size) {
+  const scale = Math.min(size.width / drawing.width, size.height / drawing.height);
+  ctx.translate((size.width - drawing.width * scale) / 2, (size.height - drawing.height * scale) / 2);
+  ctx.scale(scale, scale);
+}
+
+/**
+ * Rysuje jedną kreskę (K-1) w jednostkach rysunku — styl (kolor, zakończenia) ustawia wołający.
+ * To ta jedna funkcja rysowania kreski dla gościa, hosta i stworka (K-1): wszędzie te same
+ * gładkie krzywe, kropki jako koła i grubość kreski.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {{ points: ReadonlyArray<number>, lineWidth: number }} stroke
+ */
+export function drawStroke(ctx, stroke) {
+  const { points, lineWidth } = stroke;
+  ctx.beginPath();
+  if (points.length === 2) {
+    // Kropka (np. oko): odcinek zerowej długości nie w każdej przeglądarce dostaje okrągłe
+    // zakończenie, więc rysujemy koło wprost.
+    ctx.arc(points[0], points[1], lineWidth / 2, 0, 2 * Math.PI);
+    ctx.fill();
+  } else {
+    ctx.lineWidth = lineWidth;
+    traceSmoothPath(ctx, points);
+    ctx.stroke();
+  }
+}
+
+/**
  * Rysuje kreski rysunku (K-1) na kontekście ustawionym w pikselach CSS (jak w `draw` z createCanvas).
  * Kartka jest wpisana w obszar `size` z zachowaniem proporcji i wyśrodkowana: na scenie hosta o innym
  * kształcie rysunek nie jest rozciągany. U gościa płótno ma już proporcje kartki, więc kartka wypełnia
@@ -38,29 +74,14 @@ export function backingSize(cssWidth, cssHeight, dpr) {
 export function drawStrokes(ctx, drawing, size, style) {
   const { strokes } = drawing;
   if (strokes.length === 0) return;
-  const scale = Math.min(size.width / drawing.width, size.height / drawing.height);
   ctx.save();
-  ctx.translate((size.width - drawing.width * scale) / 2, (size.height - drawing.height * scale) / 2);
-  ctx.scale(scale, scale);
+  applySheetTransform(ctx, drawing, size);
   ctx.strokeStyle = style.color;
   ctx.fillStyle = style.color;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  // Pętle po indeksach, bez tworzenia obiektów: na hoście to samo rysowanie pójdzie w każdej klatce (§4.4).
-  for (let s = 0; s < strokes.length; s += 1) {
-    const { points, lineWidth } = strokes[s];
-    ctx.beginPath();
-    if (points.length === 2) {
-      // Kropka (np. oko): odcinek zerowej długości nie w każdej przeglądarce dostaje okrągłe
-      // zakończenie, więc rysujemy koło wprost.
-      ctx.arc(points[0], points[1], lineWidth / 2, 0, 2 * Math.PI);
-      ctx.fill();
-    } else {
-      ctx.lineWidth = lineWidth;
-      traceSmoothPath(ctx, points);
-      ctx.stroke();
-    }
-  }
+  // Pętla po indeksach, bez tworzenia obiektów: na hoście to samo rysowanie idzie w każdej klatce (§4.4).
+  for (let s = 0; s < strokes.length; s += 1) drawStroke(ctx, strokes[s]);
   ctx.restore();
 }
 

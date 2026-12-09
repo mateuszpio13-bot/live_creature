@@ -31,12 +31,22 @@
     var(--bg);
 }
 
-/* Scena jest pozycjonowana, więc bez własnej warstwy przykryłaby panel, kartkę i OŻYW. */
+/* Scena-tło jest pozycjonowana, więc bez własnej warstwy przykryłaby panel, kartkę, stworka i OŻYW. */
 .host__panel,
 .host__stage,
+.host__creature,
 .host__actions {
   position: relative;
   z-index: 1;
+}
+
+/* Pole stworka (E4-06): ta sama komórka siatki co kartka gościa — po OŻYW kartka się chowa,
+   a stworek dostaje całą wolną przestrzeń obok panelu, z przyciskiem OŻYW pod sobą.
+   Scena jest ciemna, więc atrament stworka jest jasny (silnik czyta --ink z kontenera, K-3):
+   rysunek „schodzi z kartki” i świeci na scenie jak kreda, zamiast znikać w tle. */
+.host__creature {
+  grid-area: stage;
+  --ink: var(--paper);
 }
 
 .host__panel {

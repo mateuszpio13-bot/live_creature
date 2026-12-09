@@ -1,0 +1,120 @@
+<!doctype html>
+<!-- Piaskownica silnika stworka (E4-01): próby bez sieci i bez widoku hosta. Rysujesz myszą na kartce,
+     OŻYW robi migawkę K-1 (drawing.snapshot()) i oddaje ją silnikowi (kontrakt K-3). Strona rozwojowa:
+     nie jest częścią aplikacji, więc ma własne style, bez arkuszy z styles/. -->
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Live Creature — piaskownica silnika</title>
+  <!-- Ikona wbudowana jak w index.html: bez osobnego pliku przeglądarka nie zgłasza 404 o favicon.ico -->
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M6 20c0-7 4.5-13 10-13s10 6 10 13c0 4-3 6-10 6S6 24 6 20z' fill='%23ff8a5c'/%3E%3Ccircle cx='12.5' cy='16' r='2.2' fill='%230e1014'/%3E%3Ccircle cx='19.5' cy='16' r='2.2' fill='%230e1014'/%3E%3C/svg%3E">
+  <style>
+    :root { --ink: #1b1d22; } /* ten sam atrament co w aplikacji (base.css): silnik czyta go z kontenera */
+    * { box-sizing: border-box; }
+    body { margin: 0; height: 100vh; display: flex; flex-direction: column; font-family: system-ui, sans-serif;
+           background: #e9e6df; color: var(--ink); }
+    header { display: flex; gap: 8px; align-items: center; padding: 10px 12px; flex-wrap: wrap; }
+    button { font: inherit; padding: 6px 14px; }
+    .sandbox__status { margin-left: auto; font-size: 13px; opacity: 0.75; }
+    main { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 0 12px 12px; min-height: 0; }
+    section { display: flex; flex-direction: column; min-height: 0; }
+    h2 { margin: 0 0 4px; font-size: 13px; font-weight: 600; }
+    .pane { flex: 1; position: relative; border: 1px solid #c8c3b8; border-radius: 8px; overflow: hidden;
+            background: #fff; touch-action: none; }
+    .pane--scene { background: #f6f1e4; }
+  </style>
+</head>
+<body>
+  <header>
+    <button class="sandbox__animate" type="button" disabled>OŻYW</button>
+    <button class="sandbox__toggle" type="button" disabled>Zatrzymaj</button>
+    <button class="sandbox__clear" type="button" disabled>Wyczyść kartkę</button>
+    <span class="sandbox__status" role="status"></span>
+  </header>
+  <main>
+    <section>
+      <h2>Kartka — rysuj myszą</h2>
+      <div class="pane pane--sheet"></div>
+    </section>
+    <section>
+      <h2>Scena stworka</h2>
+      <div class="pane pane--scene"></div>
+    </section>
+  </main>
+  <script type="module">
+    import { createDrawing, sheetFrame } from '../src/drawing/strokes.js';
+    import { createCanvas, drawStrokes } from '../src/drawing/canvas.js';
+    import { attachPointerInput } from '../src/drawing/input.js';
+    import { createCreature } from '../src/creature/creature.js';
+
+    const sheetPane = document.querySelector('.pane--sheet');
+    const scenePane = document.querySelector('.pane--scene');
+    const animateButton = document.querySelector('.sandbox__animate');
+    const toggleButton = document.querySelector('.sandbox__toggle');
+    const clearButton = document.querySelector('.sandbox__clear');
+    const statusText = document.querySelector('.sandbox__status');
+
+    // Kartka jak u gościa: model K-1, gładkie kreski, wejście wskaźnika; grubość pióra domyślna modelu.
+    const drawing = createDrawing();
+    const strokeStyle = { color: getComputedStyle(document.documentElement).getPropertyValue('--ink').trim() };
+    const sheet = createCanvas(sheetPane, {
+      label: 'Kartka do rysowania',
+      draw: (ctx, size) => drawStrokes(ctx, drawing, size, strokeStyle),
+    });
+    attachPointerInput(sheet.canvas, drawing);
+
+    // Pusta kartka w proporcjach panelu (D-14), jak u gościa; pierwsza kreska je zamraża.
+    const fitSheet = () => {
+      if (!drawing.isEmpty) return;
+      const { width, height } = sheetPane.getBoundingClientRect();
+      if (width > 0 && height > 0) drawing.setSheet(sheetFrame(width, height));
+    };
+    window.addEventListener('resize', fitSheet);
+    fitSheet();
+
+    let creature = null;
+    const showState = () => {
+      const alive = creature !== null;
+      animateButton.disabled = drawing.isEmpty;
+      clearButton.disabled = drawing.isEmpty;
+      toggleButton.disabled = !alive;
+      toggleButton.textContent = alive && creature.isRunning() ? 'Zatrzymaj' : 'Wznów';
+      statusText.textContent = !alive ? 'brak stworka' : creature.isRunning() ? 'stworek żyje' : 'stworek zatrzymany';
+    };
+
+    drawing.subscribe(() => {
+      sheet.requestRedraw();
+      showState();
+    });
+
+    // Ponowne ożywienie to nowy stworek z nowej migawki (K-3): stary jest niszczony w całości.
+    animateButton.addEventListener('click', () => {
+      if (drawing.isEmpty) return;
+      creature?.destroy();
+      creature = createCreature(drawing.snapshot(), { container: scenePane });
+      creature.start();
+      showState();
+    });
+
+    toggleButton.addEventListener('click', () => {
+      if (!creature) return;
+      if (creature.isRunning()) creature.stop();
+      else creature.start();
+      showState();
+    });
+
+    // Czyszczenie kartki nie rusza stworka: silnik ma własną migawkę, nie żywy model.
+    clearButton.addEventListener('click', () => {
+      drawing.clear();
+      fitSheet();
+      showState();
+    });
+
+    showState();
+
+    // Uchwyty do prób w konsoli i dla scenariusza testowego (tests/browser/sandbox.json).
+    window.sandbox = { drawing, creature: () => creature };
+  </script>
+</body>
+</html>

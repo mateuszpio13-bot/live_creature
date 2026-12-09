@@ -1,0 +1,50 @@
+{
+  "prelude": "/* Piaskownica silnika (dev/sandbox.html, E4-01): rysowanie myszą, OŻYW, cykl życia stworka (K-3). Bez sieci. */ window.waitUntil = (check, what, ms = 12000) => new Promise((done, fail) => { const start = Date.now(); const tick = () => { let ok = false; try { ok = check(); } catch {} if (ok) done(Date.now() - start); else if (Date.now() - start > ms) fail(new Error('nie doczekałem się: ' + what)); else setTimeout(tick, 100); }; tick(); }); window.inkPixels = (sel) => { /* odczyt przez płótno pomocnicze z willReadFrequently: sondowanie w pętli (waitUntil) nie dotyka płótna aplikacji i nie budzi ostrzeżenia o getImageData */ const c = document.querySelector(sel); if (!c || c.width === 0 || c.height === 0) return 0; const probe = (window.inkProbe ??= document.createElement('canvas')); probe.width = c.width; probe.height = c.height; const ctx = probe.getContext('2d', { willReadFrequently: true }); ctx.drawImage(c, 0, 0); const d = ctx.getImageData(0, 0, probe.width, probe.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) { if (d[i] > 16) n += 1; } return n; }; window.sceneCanvases = () => document.querySelectorAll('.pane--scene canvas').length; window.sandboxStatus = () => document.querySelector('.sandbox__status').textContent; window.clickOn = (sel) => document.querySelector(sel).click();",
+  "steps": [
+    {
+      "label": "piaskownica startuje: pusta kartka, przyciski wyłączone",
+      "viewport": "desktop",
+      "goto": "./dev/sandbox.html",
+      "eval": "(() => { const q = (s) => document.querySelector(s); if (!q('.pane--sheet canvas')) throw new Error('brak płótna kartki'); if (sceneCanvases() !== 0) throw new Error('scena ma płótno przed OŻYW'); for (const s of ['.sandbox__animate', '.sandbox__toggle', '.sandbox__clear']) { if (!q(s).disabled) throw new Error('przycisk ' + s + ' czynny na starcie'); } return sandboxStatus(); })()"
+    },
+    {
+      "label": "rysowanie myszą po kartce",
+      "pointer": { "type": "mouse", "target": ".pane--sheet canvas", "path": [[0.3, 0.2], [0.55, 0.5], [0.4, 0.8]] },
+      "eval": "(() => { const strokes = sandbox.drawing.snapshot().strokes; if (strokes.length !== 1) throw new Error('kresek: ' + strokes.length); if (inkPixels('.pane--sheet canvas') === 0) throw new Error('kartka bez tuszu'); if (document.querySelector('.sandbox__animate').disabled) throw new Error('OŻYW wyłączony po narysowaniu'); return 'kreska z ' + strokes[0].points.length / 2 + ' punktów'; })()"
+    },
+    {
+      "label": "OŻYW: stworek na scenie",
+      "eval": "(async () => { clickOn('.sandbox__animate'); const ms = await waitUntil(() => inkPixels('.pane--scene canvas') > 0, 'tuszu na scenie'); if (sceneCanvases() !== 1) throw new Error('płócien sceny: ' + sceneCanvases()); if (!sandbox.creature().isRunning()) throw new Error('stworek nie żyje'); if (sandboxStatus() !== 'stworek żyje') throw new Error('status: ' + sandboxStatus()); return 'stworek po ' + ms + ' ms'; })()"
+    },
+    {
+      "label": "ruch spoczynkowy: scena zmienia się między klatkami (T9)",
+      "eval": "(async () => { const c = document.querySelector('.pane--scene canvas'); const before = c.toDataURL(); const ms = await waitUntil(() => c.toDataURL() !== before, 'ruchu stworka', 5000); return 'stworek rusza się po ' + ms + ' ms'; })()"
+    },
+    {
+      "label": "zatrzymanie: ostatnia klatka zostaje na płótnie i scena nieruchomieje",
+      "eval": "(async () => { clickOn('.sandbox__toggle'); if (sandbox.creature().isRunning()) throw new Error('stworek dalej żyje'); if (inkPixels('.pane--scene canvas') === 0) throw new Error('scena pusta po zatrzymaniu'); const t = document.querySelector('.sandbox__toggle').textContent; if (t !== 'Wznów') throw new Error('przycisk: ' + t); const c = document.querySelector('.pane--scene canvas'); await new Promise((done) => setTimeout(done, 100)); const still = c.toDataURL(); await new Promise((done) => setTimeout(done, 350)); if (c.toDataURL() !== still) throw new Error('scena zmienia się po zatrzymaniu'); return sandboxStatus(); })()"
+    },
+    {
+      "label": "wznowienie",
+      "eval": "(() => { clickOn('.sandbox__toggle'); if (!sandbox.creature().isRunning()) throw new Error('stworek nie wznowił się'); return sandboxStatus(); })()"
+    },
+    {
+      "label": "szybkie klikanie OŻYW: jedna scena, stary stworek zniszczony",
+      "eval": "(async () => { const old = sandbox.creature(); for (let i = 0; i < 5; i += 1) clickOn('.sandbox__animate'); if (old.isRunning()) throw new Error('stary stworek nadal żyje'); if (old === sandbox.creature()) throw new Error('OŻYW nie stworzył nowego stworka'); if (sceneCanvases() !== 1) throw new Error('płócien sceny: ' + sceneCanvases()); if (!sandbox.creature().isRunning()) throw new Error('nowy stworek nie żyje'); await waitUntil(() => inkPixels('.pane--scene canvas') > 0, 'tuszu na scenie'); return '5 × OŻYW, jedna scena'; })()"
+    },
+    {
+      "label": "dorysowanie i ponowne ożywienie: nowa migawka",
+      "pointer": { "type": "mouse", "target": ".pane--sheet canvas", "path": [[0.7, 0.3], [0.75, 0.6]] },
+      "eval": "(async () => { clickOn('.sandbox__animate'); const n = sandbox.drawing.snapshot().strokes.length; if (n !== 2) throw new Error('kresek: ' + n); if (sceneCanvases() !== 1) throw new Error('płócien sceny: ' + sceneCanvases()); await waitUntil(() => inkPixels('.pane--scene canvas') > 0, 'tuszu na scenie'); return 'ożywiony rysunek z 2 kresek'; })()"
+    },
+    {
+      "label": "wyczyszczenie kartki nie rusza stworka: silnik ma migawkę, nie żywy model",
+      "eval": "(() => { clickOn('.sandbox__clear'); if (!sandbox.drawing.isEmpty) throw new Error('kartka niepusta'); if (!document.querySelector('.sandbox__animate').disabled) throw new Error('OŻYW czynny na pustej kartce'); if (inkPixels('.pane--scene canvas') === 0) throw new Error('stworek zniknął po wyczyszczeniu kartki'); if (!sandbox.creature().isRunning()) throw new Error('stworek nie żyje'); return 'kartka pusta, stworek żyje'; })()",
+      "shot": "sandbox"
+    },
+    {
+      "label": "destroy sprząta scenę, metody po nim są puste",
+      "eval": "(() => { const c = sandbox.creature(); c.destroy(); c.destroy(); c.start(); c.setBehavior('idle'); c.stop(); if (c.isRunning()) throw new Error('zniszczony stworek żyje'); if (sceneCanvases() !== 0) throw new Error('płótno sceny zostało po destroy'); return 'scena pusta po destroy'; })()"
+    }
+  ]
+}

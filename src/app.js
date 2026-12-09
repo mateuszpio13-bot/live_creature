@@ -18,6 +18,7 @@ import {
 } from './network/network.js';
 import { keepDrawing } from './drawing/drawing-storage.js';
 import { createDrawing } from './drawing/strokes.js';
+import { createCreature } from './creature/creature.js';
 import { createStartView } from './ui/start-ui.js';
 import { createHostView } from './ui/host-ui.js';
 import { createGuestView } from './ui/guest-ui.js';
@@ -126,7 +127,19 @@ export function startApp(root) {
  */
 function openHostScreen(root) {
   const drawing = createDrawing();
-  const view = createHostView(root, { drawing });
+  let creature = null;
+  const view = createHostView(root, {
+    drawing,
+    // OŻYW (K-3): silnik dostaje migawkę aktualnego rysunku — gość może rysować dalej, a kolejne
+    // kliknięcie podmienia stworka w całości (destroy + create), więc szybkie klikanie jest bezpieczne.
+    onAnimate: () => {
+      if (drawing.isEmpty) return;
+      creature?.destroy();
+      creature = createCreature(drawing.snapshot(), { container: view.creatureMount });
+      creature.start();
+      view.setCreatureVisible(true);
+    },
+  });
   const storage = tabStorage();
   let session = null;
   let unsubscribe = () => {};
@@ -177,6 +190,7 @@ function openHostScreen(root) {
       unsubscribe();
       session.close();
       removeTabItem(storage, HOST_ROOM_KEY);
+      creature?.destroy(); // zatrzymuje pętlę animacji, zanim zniknie widok (§4.4)
       view.destroy();
     },
   };

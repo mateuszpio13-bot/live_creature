@@ -1,0 +1,43 @@
+{
+  "signaling": true,
+  "prelude": "/* OŻYW u hosta (E4-06): gość w ramce rysuje, host ożywia; kartka chowa się, stworek w jej polu (K-3). */ window.GUEST_ID_KEY = 'live-creature.guestId'; window.waitUntil = (check, what, ms = 12000) => new Promise((done, fail) => { const start = Date.now(); const tick = () => { let ok = false; try { ok = check(); } catch {} if (ok) done(Date.now() - start); else if (Date.now() - start > ms) fail(new Error('nie doczekałem się: ' + what)); else setTimeout(tick, 100); }; tick(); }); window.hostState = () => document.querySelector('.host__status [role=status]')?.dataset.state; window.guestDoc = (name) => document.querySelector('iframe[name=\"' + name + '\"]')?.contentDocument; window.guestState = (name) => guestDoc(name)?.querySelector('.guest__status [role=status]')?.dataset.state; window.openGuest = (name, code, slot) => { sessionStorage.removeItem(GUEST_ID_KEY); sessionStorage.removeItem('live-creature.guestDrawing'); const f = document.createElement('iframe'); f.name = name; f.src = './?room=' + code; f.style.cssText = 'position:fixed;bottom:0;right:' + slot * 370 + 'px;width:360px;height:620px;border:0;z-index:10'; document.body.append(f); }; window.closeGuest = (name) => document.querySelector('iframe[name=\"' + name + '\"]').remove(); window.inkPixels = (sel) => { const c = document.querySelector(sel); if (!c || c.width === 0 || c.height === 0) return 0; const probe = (window.inkProbe ??= document.createElement('canvas')); probe.width = c.width; probe.height = c.height; const ctx = probe.getContext('2d', { willReadFrequently: true }); ctx.drawImage(c, 0, 0); const d = ctx.getImageData(0, 0, probe.width, probe.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) { if (d[i] > 16) n += 1; } return n; }; window.creatureCanvases = () => document.querySelectorAll('.host__creature canvas').length; window.clickOn = (sel) => document.querySelector(sel).click();",
+  "steps": [
+    {
+      "label": "host tworzy pokój: OŻYW śpi, kartki i stworka nie ma",
+      "viewport": "desktop",
+      "goto": "./",
+      "eval": "(async () => { clickOn('.start__create'); const ms = await waitUntil(() => hostState() === 'waiting', 'pokoju hosta'); window.roomCode = document.querySelector('.room__code').textContent; if (!document.querySelector('.host__animate').disabled) throw new Error('OŻYW czynny bez rysunku'); if (!document.querySelector('.host__stage').hidden) throw new Error('kartka widoczna przed rysunkiem'); if (!document.querySelector('.host__creature').hidden) throw new Error('pole stworka widoczne przed OŻYW'); return 'pokój ' + roomCode + ' po ' + ms + ' ms'; })()"
+    },
+    {
+      "label": "gość dołącza",
+      "eval": "(async () => { openGuest('g1', roomCode, 0); const ms = await waitUntil(() => guestState('g1') === 'connected' && hostState() === 'connected', 'połączenia'); return 'połączeni po ' + ms + ' ms'; })()"
+    },
+    {
+      "label": "gość rysuje, host widzi rysunek i czynny OŻYW",
+      "pointer": { "type": "mouse", "target": ".guest__sheet canvas", "frame": "iframe[name=g1]", "path": [[0.35, 0.2], [0.6, 0.5], [0.45, 0.85]] },
+      "eval": "(async () => { const ms = await waitUntil(() => inkPixels('.host__sheet canvas') > 0, 'tuszu u hosta'); if (document.querySelector('.host__stage').hidden) throw new Error('kartka ukryta mimo rysunku'); await waitUntil(() => !document.querySelector('.host__animate').disabled, 'czynnego OŻYW'); return 'rysunek u hosta po ' + ms + ' ms'; })()"
+    },
+    {
+      "label": "OŻYW: kartka się chowa, stworek staje w jej polu",
+      "eval": "(async () => { clickOn('.host__animate'); const ms = await waitUntil(() => inkPixels('.host__creature canvas') > 0, 'stworka na scenie'); if (creatureCanvases() !== 1) throw new Error('płócien stworka: ' + creatureCanvases()); if (!document.querySelector('.host__stage').hidden) throw new Error('kartka nie schowała się po OŻYW'); if (document.querySelector('.host__creature').hidden) throw new Error('pole stworka ukryte'); const hint = document.querySelector('.host__hint').textContent; if (!hint.includes('podmieni')) throw new Error('podpowiedź: ' + hint); return 'stworek po ' + ms + ' ms'; })()",
+      "shot": "host-creature"
+    },
+    {
+      "label": "stworek się rusza (T9)",
+      "eval": "(async () => { const c = document.querySelector('.host__creature canvas'); const before = c.toDataURL(); const ms = await waitUntil(() => c.toDataURL() !== before, 'ruchu stworka', 5000); return 'ruch po ' + ms + ' ms'; })()"
+    },
+    {
+      "label": "szybkie klikanie OŻYW: jeden stworek, bez błędów",
+      "eval": "(async () => { for (let i = 0; i < 5; i += 1) clickOn('.host__animate'); if (creatureCanvases() !== 1) throw new Error('płócien stworka: ' + creatureCanvases()); await waitUntil(() => inkPixels('.host__creature canvas') > 0, 'stworka po podmianie'); if (!document.querySelector('.host__stage').hidden) throw new Error('kartka wróciła sama'); return '5 × OŻYW, jeden stworek'; })()"
+    },
+    {
+      "label": "gość dorysowuje, OŻYW podmienia stworka",
+      "pointer": { "type": "mouse", "target": ".guest__sheet canvas", "frame": "iframe[name=g1]", "path": [[0.7, 0.3], [0.75, 0.6]] },
+      "eval": "(async () => { await new Promise((done) => setTimeout(done, 600)); clickOn('.host__animate'); await waitUntil(() => inkPixels('.host__creature canvas') > 0, 'nowego stworka'); if (creatureCanvases() !== 1) throw new Error('płócien stworka: ' + creatureCanvases()); return 'stworek podmieniony'; })()"
+    },
+    {
+      "label": "wyjście gościa i Wstecz hosta sprzątają stworka i pokój",
+      "eval": "(async () => { closeGuest('g1'); await waitUntil(() => hostState() === 'waiting', 'powrotu hosta do czekania'); history.back(); await waitUntil(() => document.querySelector('.start__create'), 'ekranu startowego'); if (document.querySelector('.host')) throw new Error('widok hosta został'); return 'start po Wstecz'; })()"
+    }
+  ]
+}
