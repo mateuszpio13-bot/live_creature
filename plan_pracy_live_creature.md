@@ -1,0 +1,651 @@
+# Live Creature — plan projektu
+
+> **Jedyne źródło prawdy o projekcie.** Wizja, decyzje, architektura, zadania, testy i bieżący stan są w tym pliku — nie w innych notatkach i nie w historii rozmów.
+>
+> **Jedno okno rozmowy = jeden etap.** Każde nowe okno dostaje automatycznie briefing zbudowany z tego pliku: sekcję 0, sekcję aktywnego etapu i mapę numerów wierszy (mechanizm opisuje §8). Resztę czyta się punktowo, tylko gdy wymaga tego etap.
+>
+> Czytasz ten plik bez briefingu? Wystarczą sekcja 0 i sekcja aktywnego etapu w §5.
+
+## 0. Briefing sesji
+
+<!-- BRIEFING:START — treść do znacznika END trafia do każdego nowego okna rozmowy; pilnuj zwięzłości (kontrola: --sprawdz) -->
+
+**Live Creature** to aplikacja webowa: host tworzy pokój (kod, link, QR), gość dołącza z telefonu i rysuje stworka, rysunek płynie na żywo do hosta, a po kliknięciu **OŻYW** zamienia się na ekranie hosta w organicznie poruszającą się postać. Technika: czyste ES Modules bez bundlera, Canvas 2D, WebRTC przez PeerJS, hosting statyczny. Zakres pierwszej wersji: jeden gość, stworka renderuje tylko host, sesja tymczasowa, zero kosztów (decyzje: §2).
+
+### 0.1 Stan bieżący
+
+| Pole | Wartość |
+|---|---|
+| Aktywny etap | 1 |
+| Czeka na użytkownika | odblokowanie Node w Zaporze Windows przed testami etapu 1 na telefonie (§7.2) |
+
+Postęp etapu pokazują pola wyboru zadań, a wynik zakończonych etapów — tabela w §7.1. Niczego więcej o przebiegu prac plan nie przechowuje.
+
+### 0.2 Zasady
+
+1. **Zakres.** Pracuj wyłącznie w folderze `live_creature`. Nie czytaj, nie kopiuj i nie zmieniaj plików spoza niego. Niczego nie pobieraj ani nie instaluj bez wyraźnej zgody użytkownika.
+2. **Jedno okno rozmowy — jeden etap.** Zadania etapu rób po kolei; następne zaczynaj dopiero, gdy poprzednie przeszło swoje testy. Nie łącz w jednym kroku sieci, interfejsu, wejścia dotykowego, fizyki i zachowań.
+3. **Jedna metoda pracy.** Trzymaj się tego briefingu i standardów z §4. Nie twórz dodatkowych dokumentów (planów, raportów, podsumowań, ADR) i nie wprowadzaj innych szablonów pracy — także gdy podsuwa je skill lub wtyczka.
+4. **Plan bez śmieci.** W planie zmieniasz tylko: pole wyboru zadania, „Stan bieżący”, wiersz etapu w §7.1 oraz fakty, które naprawdę się zmieniły (decyzja, kontrakt, otwarty problem). Żadnych dzienników, opisów przebiegu prac ani archiwów — historia jest w commitach.
+5. **Oszczędzaj kontekst.** Plan i kod czytaj punktowo, nie całymi plikami bez potrzeby.
+6. **Najpierw czytaj.** Kod zmienianych plików, ich zależności i miejsca wywołań. Nie przebudowuj działającego modułu, nie zmieniaj publicznego API i nie usuwaj funkcji bez sprawdzenia użyć i bez uzasadnienia.
+7. **Nic dużego „przy okazji”.** Refaktoring, zmiana architektury lub protokołu, przebudowa fizyki to osobne zadania: najpierw plan, ryzyka i sposób wycofania.
+8. **Fizyka.** Parametry tylko w `creature-config.js`. Zmiana algorytmu wymaga testów, porównania przed/po i opisu wpływu na stabilność.
+9. **Testy uczciwie.** Po zmianie uruchom testy modułu i test podstawowy (§6.1). Wynik to PASS, FAIL, BLOCKED albo NOT RUN — nie zgłaszaj testu, którego nie wykonano. Prawdziwy telefon i prawdziwa sieć ważą więcej niż dwie karty przeglądarki.
+10. **Zależności i usługi** tylko z uzasadnieniem i zgodą użytkownika; żadnych płatnych (D-07).
+11. **Kod.** Jeden plik — jedna odpowiedzialność (granice: §3.3). Komentarze po polsku, wyjaśniają „dlaczego”; identyfikatory i nazwy plików po angielsku.
+12. **Nie zgaduj.** Brakuje informacji — zapytaj. ZAŁOŻENIA z §2 stosuj, a w zadaniu wskazanym jako rewizja potwierdź je z użytkownikiem.
+
+### 0.3 Przebieg rozmowy
+
+**Start** — użytkownik wkleja polecenie zaczynające się od „START ETAPU” (pełny tekst: §8.2); samo „kontynuuj” znaczy to samo.
+
+1. To okno realizuje aktywny etap, od pierwszego nieodhaczonego zadania — chyba że po „START ETAPU” stoi inny numer.
+2. Zacznij odpowiedź od wiersza stanu: **Etap N — nazwa · zadania x/y · zaczynam od E#-## · zalecane: model · moc · briefing: z hooka albo wczytany skryptem**. Jeśli model tej rozmowy jest inny niż zalecany, dopisz to i zapytaj, czy kontynuować; decyzja należy do użytkownika.
+3. Przeczytaj sekcje z wiersza „Czytaj” (numery wierszy: mapa na końcu briefingu) i sprawdź stan faktyczny: pliki etapu, `git status`, `git log -5`. Jeśli lista zadań nie pasuje już do kodu lub decyzji, najpierw popraw ją w planie.
+4. Zapowiedz kolejność prac. Commit jest jeden — na koniec etapu, za zgodą użytkownika.
+
+**Po każdym zadaniu:** testy tego zadania → pole wyboru na `[x]`. Nic więcej nie dopisuj do planu.
+
+**Koniec etapu — zanim powiesz „gotowe”**
+
+1. Uruchom testy etapu i test podstawowy (§6.1).
+2. W planie: wiersz etapu w §7.1 (status i podsumowanie do dwóch zdań: co działa, wynik testów), „Aktywny etap” na następny, „Czeka na użytkownika”.
+3. Uruchom `node .claude/hooks/session-briefing.mjs --sprawdz` i popraw zgłoszone błędy.
+4. Zapytaj o zgodę i zrób commit `E#: opis` ze wszystkimi zmianami etapu.
+5. Podsumuj użytkownikowi w najwyżej sześciu wierszach: co działa · wyniki testów · co ma sprawdzić ręcznie · następny etap i zalecany dla niego model. Bez opisu przebiegu prac. Na koniec podaj w bloku kodu polecenie startowe z §8.2, do wklejenia w nowym oknie.
+
+Jeśli etap nie mieści się w jednej rozmowie, zakończ na odhaczonym zadaniu — następne okno podejmie od pierwszego nieodhaczonego.
+
+<!-- BRIEFING:END -->
+
+## 1. Produkt
+
+### 1.1 Wizja
+
+Live Creature to aplikacja webowa działająca w przeglądarce, bez instalacji:
+
+- **Host** uruchamia pokój i dostaje krótki kod, link do skopiowania oraz kod QR.
+- **Gość** otwiera link albo skanuje QR telefonem i od razu jest w pokoju.
+- Gość rysuje stworka na kartce; rysunek pojawia się u hosta na żywo, kreska po kresce.
+- Host klika **OŻYW**. Aplikacja analizuje rysunek i zamienia go w poruszającą się postać na ekranie hosta.
+- Host przełącza zachowania stworka: autonomiczne odkrywanie, podążanie za kursorem, tryb impreza.
+- Projekt rośnie modułowo: nowe animacje i zachowania nie wymagają przebudowy całości.
+
+### 1.2 Role i przepływ pokoju
+
+**Host** tworzy pokój, udostępnia link i QR, widzi stan połączenia i rysunek gościa na żywo, uruchamia ożywienie i wybiera zachowanie stworka. Typowo: komputer lub duży ekran.
+
+**Gość** dołącza przez `?room=KOD` albo wpisując kod na ekranie startowym, widzi stan połączenia i rysuje palcem, myszą lub piórem. Strona nie może mu się przy tym przewijać ani odświeżać. Stworka u siebie nie widzi (D-02) — dostaje informację, że stworek ożył na ekranie hosta.
+
+Przepływ:
+
+1. Host wybiera „Utwórz pokój”; aplikacja losuje kod i otwiera połączenie.
+2. Host widzi kod, link, przycisk kopiowania i QR.
+3. Gość otwiera link; jego przeglądarka sprawdza kod i łączy się z hostem.
+4. Obie strony pokazują prawdziwy stan połączenia.
+5. Gość rysuje; host odbiera kreski i rysuje je na żywo.
+6. Host klika OŻYW; silnik analizuje aktualny rysunek i uruchamia postać.
+
+Sytuacje brzegowe — zachowanie ustala wskazane zadanie i wpisuje je do tej tabeli:
+
+| Sytuacja | Zachowanie | Ustala |
+|---|---|---|
+| Błędny lub nieistniejący kod | czytelny komunikat u gościa i możliwość poprawienia kodu | E3-04 |
+| Pokój zajęty (drugi gość) | czytelna odmowa (D-01) | E3-04 |
+| Sieć blokuje połączenie P2P | czytelny komunikat z podpowiedzią, co zrobić (D-07) | E3-04 |
+| Rozłączenie i ponowne połączenie | do ustalenia; rysunek nie może przepaść | E3-07 |
+| Odświeżenie strony gościa lub hosta | do ustalenia | E3-07 |
+| Zamknięcie pokoju przez hosta | do ustalenia | E3-07 |
+
+Kod pokoju to wygoda, a nie zabezpieczenie: cztery znaki dają małą przestrzeń. Jeden gość na pokój (D-01) ogranicza skutki zgadnięcia kodu; dodatkowe środki (limit prób, wygasanie nieaktywnych pokoi, losowy token w linku, potwierdzenie gościa przez hosta) ocenia E3-04. W kodzie front-endu nie ma żadnych sekretów ani kluczy.
+
+### 1.3 Docelowe wrażenie
+
+Stworek ma wyglądać jak żywy organizm: bezwładność, sprężystość, falowanie, oddychanie, mruganie, reakcje na bodźce. Jakość ruchu ma być wyraźnie lepsza niż przesuwanie niezależnych punktów — dlatego rysunek jest przypinany do wspólnego szkieletu (D-13), a nie animowany kreska po kresce.
+
+### 1.4 Zakres pierwszej wersji
+
+Pierwsza wersja (MVP) jest gotowa, gdy:
+
+- host tworzy pokój i udostępnia go linkiem oraz QR;
+- gość dołącza z telefonu bez wpisywania jakichkolwiek ustawień;
+- rysowanie jest płynne i nie przewija strony;
+- host widzi rysunek na żywo;
+- OŻYW zamienia rysunek w animowanego stworka;
+- fizyka jest stabilna, a jej parametry stroi się w jednym miejscu;
+- błędy połączenia są obsłużone i zakomunikowane;
+- aplikacja działa przez HTTPS na darmowym hostingu;
+- lista testów regresji i stan w tym pliku są aktualne.
+
+Odpowiada to etapom 0–4 razem z wdrożeniem testowym z E3-07. Etapy 5–8 podnoszą jakość ruchu, dodają zachowania i dźwięk oraz zamykają publikację.
+
+Kolejność priorytetów: najpierw niezawodny przepływ host–gość i poprawne dane rysunku, potem stabilne ożywienie, dopiero potem zachowania, efekty i muzyka.
+
+Poza pierwszą wersją (świadomie odłożone, lista w §7.4): wielu gości, podgląd stworka u gościa, zapis stworków, suwaki fizyki na żywo, oznaczanie części rysunku, gwarancja działania na iOS, jakiekolwiek płatne usługi.
+
+## 2. Decyzje
+
+Statusy: **POTWIERDZONA** — wybór użytkownika. **ZAŁOŻENIE** — przyjęte przez asystenta 2026-12-09 na podstawie upoważnienia „sam zdecyduj, żeby było jak najlepiej”; obowiązuje, a w zadaniu z kolumny „Rewizja” trzeba je potwierdzić z użytkownikiem lub danymi. Użytkownik może zmienić każdą decyzję w dowolnej chwili — zmiana trafia do tej tabeli.
+
+| ID | Decyzja | Status | Rewizja | Konsekwencje |
+|---|---|---|---|---|
+| D-01 | Jeden gość na pokój | POTWIERDZONA 2026-12-09 | — | Jedno połączenie; wiadomości niosą `guestId`, żeby późniejsze rozszerzenie nie wymagało zmiany protokołu; drugi gość dostaje czytelną odmowę. |
+| D-02 | Stworka symuluje i renderuje tylko host | POTWIERDZONA 2026-12-09 | — | Gość widzi swój rysunek i status; nie ma synchronizacji animacji między urządzeniami. |
+| D-03 | Gość rysuje dowolne kreski | POTWIERDZONA 2026-12-09 | — | Rolę kresek zgaduje heurystyka; kreska ma opcjonalne pole `role` na przyszły tryb oznaczania. |
+| D-04 | Start od zera | POTWIERDZONA 2026-12-09 | — | Nie ma wcześniejszego kodu do analizy ani do zachowania. |
+| D-05 | Sesja tymczasowa | POTWIERDZONA 2026-12-09 | — | Bez zapisu i bez backendu; wszystko znika po zamknięciu pokoju. |
+| D-06 | Host steruje przyciskami trybów i kursorem | POTWIERDZONA 2026-12-09 | — | Panel hosta z przyciskami zachowań; suwaki fizyki poza pierwszą wersją. |
+| D-07 | Zero kosztów | POTWIERDZONA 2026-12-09 | — | Żadnych płatnych usług (TURN, hosting, sygnalizacja). Gdy sieć blokuje P2P, aplikacja mówi to wprost zamiast korzystać z płatnego przekaźnika. |
+| D-08 | Testy: telefon z Androidem jako gość, komputer z Windows jako host | POTWIERDZONA 2026-12-09 | — | iOS/Safari nie jest testowany: w wynikach NOT RUN, w instrukcji jako ograniczenie. |
+| D-09 | Praca wyłącznie w folderze `live_creature`; nic nie jest pobierane ani instalowane bez zgody | POTWIERDZONA 2026-12-09 | — | Zasada 1 w §0.2. Biblioteki zewnętrzne dochodzą dopiero po uzgodnieniu ich źródła. |
+| D-10 | Asystent: Claude Code w VS Code; jedno okno rozmowy na etap; ten plik jest jedynym źródłem prawdy, wczytywanym hookiem; plan przechowuje stan i krótkie podsumowania etapów, bez dzienników | POTWIERDZONA 2026-12-09 | — | Mechanizm w §8. Nie powstają osobne dokumenty o projekcie, dzienniki sesji ani archiwa; historia jest w commitach. |
+| D-11 | PeerJS zostaje, ale za własnym API w `network/` | ZAŁOŻENIE | E3-08 | Technologię połączenia da się wymienić bez zmian w reszcie aplikacji. |
+| D-12 | Canvas 2D | ZAŁOŻENIE | E5-01 | WebGL tylko wtedy, gdy jakość deformacji naprawdę tego wymaga. |
+| D-13 | Stworek to wspólny szkielet (kręgosłup z fizyką) z przypiętymi punktami rysunku, a nie niezależnie poruszające się kreski | ZAŁOŻENIE | E5-01 | Kształt nie rozjeżdża się w ruchu; parser i format K-1 nie zakładają jednej kreski. |
+| D-14 | Rysunek żyje w logicznym układzie współrzędnych o stałych proporcjach | ZAŁOŻENIE | E2-01 | Wygląda tak samo u gościa i hosta, niezależnie od ekranu i orientacji. |
+| D-15 | Wdrożenie testowe na darmowym hostingu statycznym już w etapie 3 | ZAŁOŻENIE | E3-07 | Test z sieci komórkowej wymaga publicznego adresu HTTPS; usługę wybiera użytkownik. |
+| D-16 | Testy jednostkowe wbudowanym `node --test`, bez zależności | ZAŁOŻENIE | — | Logika jest oddzielona od DOM, żeby dało się ją uruchomić w Node. Sprawdzone w E0-02: działa bez `package.json`. |
+| D-17 | Dźwięk tylko u hosta | ZAŁOŻENIE | E7-01 | Wynika z D-02. |
+| D-18 | Komentarze i dokumentacja po polsku; identyfikatory i nazwy plików po angielsku | ZAŁOŻENIE | na życzenie | Zasada 11 w §0.2. |
+| D-19 | Liczy się efekt, nie oszczędność: opus do budowy, fable tylko do etapów wymagających kreatywnego podejścia; moc high, xhigh albo max — bez sonnet i bez niższych mocy | POTWIERDZONA 2026-12-09 | — | Zalecenie stoi w wierszu „Model i moc” każdego etapu (przydział do etapów zaproponował asystent); hook pokazuje je na starcie okna i zgłasza inny model, a `--sprawdz` odrzuca wartości spoza tej decyzji. |
+
+## 3. Architektura
+
+### 3.1 Założenia technologiczne
+
+- Aplikacja statyczna: HTML, CSS i czyste ES Modules (`<script type="module">`), bez bundlera i bez kroku budowania.
+- Canvas 2D do rysowania i do renderowania stworka (D-12).
+- Pointer Events jako jedyna ścieżka wejścia dla myszy, dotyku i pióra.
+- PeerJS/WebRTC do połączenia P2P host–gość (D-11), sygnalizacja przez darmowy publiczny serwer PeerJS. Wersję biblioteki, jej źródło i serwery STUN ustala oraz zapisuje tutaj E3-03.
+- HTTPS nie gwarantuje połączenia P2P przez każdy NAT lub firewall. Płatny TURN jest wykluczony (D-07), więc część sieci może nie zadziałać — aplikacja ma to powiedzieć wprost.
+- Biblioteki zewnętrzne (PeerJS, generator QR) w przypiętych wersjach; źródło — CDN albo kopia w repozytorium — jest uzgadniane z użytkownikiem w chwili dodawania (D-09).
+- Hosting statyczny z HTTPS na darmowym planie; usługę wybiera użytkownik w E3-07 (D-15).
+- Logika (model rysunku, protokół, parser, fizyka) nie dotyka DOM i nie ma efektów ubocznych przy imporcie — dzięki temu testuje się ją w Node, bez przeglądarki (D-16).
+
+### 3.2 Struktura katalogów
+
+Struktura docelowa. Pliki powstają dopiero wtedy, gdy pojawia się realna odpowiedzialność do wydzielenia — nie twórz pustych modułów na zapas. Co istnieje naprawdę, pokazuje repozytorium (`git ls-files`), a nie ten plik; jeśli realna struktura zaczyna odbiegać od poniższej, popraw ją tutaj.
+
+```text
+live_creature/
+├── plan_pracy_live_creature.md   # jedyne źródło prawdy (ten plik)
+├── CLAUDE.md                     # awaryjny wskaźnik do planu dla asystenta
+├── .claude/                      # mechanizm sesji: hook i skrypt briefingu (§8)
+├── index.html
+├── README.md                     # instrukcja dla hosta i gościa (E8-06)
+├── assets/
+│   ├── images/
+│   └── audio/
+├── styles/
+│   ├── base.css
+│   ├── layout.css
+│   ├── guest.css
+│   └── host.css
+├── src/
+│   ├── app.js                    # inicjalizacja i łączenie modułów
+│   ├── config/
+│   │   └── app-config.js         # ustawienia aplikacji, limity, flagi
+│   ├── ui/
+│   │   ├── host-ui.js            # panel hosta i jego kontrolki
+│   │   ├── guest-ui.js           # interfejs gościa
+│   │   ├── room-ui.js            # kod, link, QR
+│   │   └── status-ui.js          # komunikaty i stan połączenia
+│   ├── drawing/
+│   │   ├── canvas.js             # płótno: rozdzielczość, skalowanie, rysowanie kresek
+│   │   ├── input.js              # Pointer Events
+│   │   ├── strokes.js            # model rysunku (kontrakt K-1)
+│   │   └── smoothing.js          # wygładzanie i próbkowanie punktów
+│   ├── network/
+│   │   ├── network.js            # publiczne API komunikacji
+│   │   ├── peer-manager.js       # PeerJS: zestawianie i zamykanie połączeń
+│   │   ├── room-code.js          # generowanie i walidacja kodu pokoju
+│   │   ├── protocol.js           # format i wersja wiadomości (kontrakt K-2)
+│   │   └── transport-queue.js    # kolejka, grupowanie, kontrola przepływu
+│   ├── creature/
+│   │   ├── creature.js           # publiczne API silnika (kontrakt K-3)
+│   │   ├── creature-config.js    # wszystkie parametry fizyki i animacji
+│   │   ├── creature-parser.js    # analiza wielokreskowego rysunku
+│   │   ├── rig.js                # szkielet i przypięcie punktów rysunku
+│   │   ├── physics/
+│   │   │   ├── springs.js        # sprężyny, tłumienie, bezwładność
+│   │   │   └── constraints.js    # ograniczenia i stabilizacja
+│   │   ├── animation/
+│   │   │   ├── breathing.js
+│   │   │   ├── blinking.js
+│   │   │   ├── squash-stretch.js
+│   │   │   └── behavior-manager.js   # zachowania (kontrakt K-4)
+│   │   └── render/
+│   │       └── creature-renderer.js
+│   ├── audio/
+│   │   └── audio-manager.js      # Web Audio API
+│   └── utils/
+│       ├── math.js
+│       ├── logger.js
+│       └── performance.js
+├── dev/
+│   └── sandbox.html              # próby silnika stworka bez sieci (E4-01)
+├── tools/
+│   └── dev-server.mjs            # lokalny serwer statyczny, dostępny z telefonu (§3.5)
+└── tests/
+    └── unit/                     # testy `node --test`, plik `nazwa.test.js` na moduł
+```
+
+### 3.3 Granice modułów
+
+| Moduł | Odpowiada za | Czego nie robi |
+|---|---|---|
+| `app.js` | inicjalizację, łączenie modułów, cykl życia aplikacji | nie zawiera fizyki ani szczegółów protokołu |
+| `network/` | pokoje, połączenia, protokół, kolejki | nie rysuje na płótnie |
+| `drawing/` | pobieranie kresek, model rysunku, rysowanie kartki | nie zna PeerJS |
+| `creature/` | analizę rysunku, szkielet, fizykę, animację, renderowanie stworka | nie zarządza pokojami ani interfejsem |
+| `ui/` | wyświetlanie stanu i obsługę kontrolek | nie zawiera algorytmów fizyki |
+| `audio/` | dźwięki i `AudioContext` | nie steruje siecią |
+| `utils/` | małe wspólne narzędzia | nie jest schowkiem na dowolny kod |
+
+### 3.4 Kontrakty danych
+
+Kontrakt to ustalony kształt danych lub API na styku modułów. Zadanie, które go ustala, wpisuje tutaj obowiązującą wersję: pola, typy, krótki przykład. Późniejsza zmiana kontraktu jest osobnym zadaniem (zasada 7).
+
+| ID | Kontrakt | Ustala | Stan |
+|---|---|---|---|
+| K-1 | Format rysunku | E2-01 | do ustalenia |
+| K-2 | Protokół wiadomości | E3-02 | do ustalenia |
+| K-3 | API silnika stworka | E4-01 | do ustalenia |
+| K-4 | Interfejs zachowania | E6-01 | do ustalenia |
+
+Wymagania znane już teraz:
+
+- **K-1 Format rysunku.** Rysunek to lista kresek; kreska ma identyfikator, listę punktów i opcjonalne pole `role` (D-03). Punkty są w logicznym układzie współrzędnych o stałych proporcjach (D-14), a nie w pikselach ekranu. Format nie zakłada, że stworek jest jedną kreską, i wystarcza do przypięcia całego rysunku do wspólnego szkieletu (D-13).
+- **K-2 Protokół wiadomości.** Każda wiadomość ma typ, wersję protokołu i `guestId` (D-01). Grupy: inicjujące, dane rysowania, polecenia hosta, statusy. Po połączeniu i po każdym ponownym połączeniu gość wysyła pełną migawkę rysunku. Format nie zależy od PeerJS (D-11).
+- **K-3 API silnika stworka.** `creature.js` jest jedynym wejściem do silnika: utwórz stworka z rysunku K-1, uruchom, zatrzymaj, ustaw zachowanie, zniszcz. Silnik nie zna sieci ani interfejsu, więc działa też w piaskownicy bez połączenia.
+- **K-4 Interfejs zachowania.** Zachowanie to wymienny element z trzema punktami styku: wejście, aktualizacja w każdym kroku, wyjście. Nowy tryb nie wymaga zmian w silniku.
+
+### 3.5 Środowisko, uruchamianie i testy
+
+- Komputer: Windows 10, VS Code z rozszerzeniem Claude Code. Powłoka: Windows PowerShell 5.1 (bez `&&` — polecenia łączy się średnikiem); dostępny jest też Git Bash.
+- Zainstalowane: Node.js v24.18.0 i Git 2.55 (stan na 2026-12-09).
+- Uruchamianie aplikacji lokalnie: `node tools/dev-server.mjs` (port 8080, inny: `--port N`) — własny serwer na wbudowanych modułach Node, bez Live Server. Wypisuje adres dla komputera i adres `http://192.168.x.x:8080/` dla telefonu w tej samej sieci; nie serwuje plików z kropką (`.git`, `.claude`) i wyłącza pamięć podręczną. Telefon dosięgnie serwera tylko wtedy, gdy Zapora Windows przepuszcza Node w profilu sieci komputera. Serwer lokalny służy tylko do pracy w domowej sieci; znajomi łączą się przez internet z hostingu HTTPS (D-15, E3-07).
+- Testy jednostkowe: `node --test` w folderze projektu (D-16) — uruchamia wszystkie pliki `tests/unit/*.test.js`; bez `package.json` i bez zależności.
+- Kontrola planu i briefingu: `node .claude/hooks/session-briefing.mjs --sprawdz`.
+
+## 4. Standardy techniczne
+
+### 4.1 Kod i moduły
+
+- Jeden moduł — jedna odpowiedzialność, w granicach z §3.3. Publiczne API modułu jest małe i jawne.
+- Bez efektów ubocznych przy imporcie: moduł nic nie robi, dopóki ktoś nie wywoła jego funkcji. Dostęp do DOM mają tylko `ui/`, `drawing/canvas.js`, `drawing/input.js` i renderer stworka.
+- Logika bez DOM (model rysunku, protokół, parser, fizyka) ma testy jednostkowe w `tests/unit/`.
+- Konfiguracja w jednym miejscu: aplikacja w `config/app-config.js`, stworek w `creature/creature-config.js`. Żadnych liczb „z powietrza” rozsianych po kodzie.
+- Komentarze po polsku wyjaśniają powód decyzji i nieoczywiste algorytmy; nie powtarzają kodu. Identyfikatory i nazwy plików po angielsku.
+- Błędy trafiają do `utils/logger.js` i nie zalewają konsoli.
+
+### 4.2 Rysowanie i urządzenia mobilne
+
+- Pointer Events zamiast osobnych, rozjeżdżających się ścieżek dla myszy i dotyku.
+- `touch-action: none` na obszarze rysowania — i tylko tam; reszta strony zachowuje zwykłe gesty.
+- Położenie wskaźnika przeliczaj z pikseli CSS na układ logiczny rysunku (K-1); rozdzielczość płótna skaluj przez `devicePixelRatio`.
+- `setPointerCapture`, żeby kreska nie urywała się po wyjechaniu poza kartkę.
+- Odświeżanie przeciągnięciem w dół i zaznaczanie tekstu blokuj tam, gdzie przeglądarka na to pozwala — i sprawdź to na telefonie, bo sam CSS nie działa wszędzie tak samo.
+- Płynność i opóźnienie oceniaj na prawdziwym telefonie (D-08), nie w emulatorze.
+
+### 4.3 Komunikacja
+
+- Format wiadomości (K-2) jest niezależny od PeerJS; reszta aplikacji używa tylko `network/network.js`.
+- Każda wiadomość ma typ i wersję protokołu. Osobne grupy: inicjujące, dane rysowania, polecenia hosta, statusy.
+- Punkty wysyłaj paczkami zamiast pojedynczo, ale nie kosztem widocznego opóźnienia rysunku u hosta.
+- Obsłuż przepełnienie bufora i przeciążenie (kontrola przepływu w `transport-queue.js`).
+- Po połączeniu i ponownym połączeniu gość wysyła pełną migawkę rysunku — host nigdy nie zgaduje brakujących kresek.
+- Stan połączenia pokazywany użytkownikowi musi być prawdziwy: wykrywaj zerwanie, nie zakładaj, że połączenie trwa.
+- Błąd połączenia rejestruj raz i czytelnie; komunikat mówi użytkownikowi, co może zrobić.
+- Płatny TURN jest wykluczony (D-07); darmowe alternatywy ocenia E3-08.
+
+### 4.4 Pętla animacji i fizyka
+
+- Jedna pętla `requestAnimationFrame` na scenę; żadnych konkurujących pętli dla tego samego stworka.
+- Fizyka liczona stałym krokiem, niezależnie od częstotliwości klatek; renderowanie raz na klatkę.
+- Ogranicz skok czasu po powrocie z nieaktywnej karty, żeby symulacja nie eksplodowała.
+- Animację da się zatrzymać, wznowić i zniszczyć bez pozostawionych nasłuchiwaczy i pętli.
+- W pętli nie twórz nowych obiektów i tablic w każdej klatce.
+- Zmiana algorytmu fizyki ma test stabilności (energia nie rośnie, brak drgań w spoczynku) i porównanie przed/po opisane w commicie.
+
+### 4.5 Konfiguracja fizyki
+
+Wszystkie parametry są w `creature-config.js`, pogrupowane: bezwładność i tłumienie · sztywność sprężyn · prędkość i częstotliwość falowania · amplituda ruchu · oddychanie · mruganie (częstotliwość, czas) · oczy (rozmiar, odstęp, zachowanie) · squash & stretch · limity stabilności. Wartości początkowe wynikają z testów; przykładowe liczby nie są prawami fizyki.
+
+## 5. Etapy i zadania
+
+Jeden etap to jedno okno rozmowy. Etapy idą po kolei; następny zaczyna się, gdy poprzedni spełnia warunek „Gotowe, gdy”. Zadania etapu wykonuje się po kolei w tym samym oknie.
+
+Oznaczenia: `[ ]` do zrobienia, `[x]` zrobione i sprawdzone. Gdy kod jest gotowy, a brakuje tylko testu ręcznego użytkownika, zostaw `[ ]` z dopiskiem *(czeka na test)* i wpisz to do „Czeka na użytkownika”.
+
+Każdy etap ma dwa wiersze sterujące. **Model i moc** to zalecenie w postaci `model · moc` (D-19): opus buduje, fable wchodzi tam, gdzie trzeba wymyślić podejście; moc `high` przy znanych wzorcach, `xhigh` tam, gdzie błąd jest drogi w skutkach, `max` tylko na wyraźne życzenie. Gdy wynik zadania jest niewystarczający, podnieś moc o jeden stopień i powtórz zadanie, zamiast zaczynać od najwyższej. Model ustawia się poleceniem `/model`, moc poleceniem `/effort`. **Czytaj** wskazuje sekcje do przeczytania przed pracą.
+
+### Etap 0 — Fundament projektu
+
+**Cel:** repozytorium pod kontrolą wersji oraz sprawdzony sposób uruchamiania i testowania, zanim powstanie kod aplikacji. Rozpoznanie jest zakończone: wcześniejszego kodu nie ma (D-04).
+
+**Model i moc:** opus · high — rutynowa konfiguracja; wyższa moc niczego tu nie poprawi.
+
+**Czytaj:** §3.5, §8.
+
+**Zadania**
+
+- [x] **E0-01 Repozytorium** — `git init`, `.gitignore`, pierwszy commit z planem, `CLAUDE.md` i `.claude/` (za zgodą użytkownika). Na początku potwierdź użytkownikowi, że w rozmowie jest briefing z hooka — to test mechanizmu sesji. *Gotowe, gdy:* `git status` jest czyste, a w historii jest jeden commit.
+- [x] **E0-02 Uruchamianie i testy** — ustal z użytkownikiem serwer lokalny: Live Server, jeśli już go ma; w przeciwnym razie własny mini-serwer na wbudowanych modułach Node w `tools/dev-server.mjs`. Serwer ma być dostępny także z telefonu w tej samej sieci Wi-Fi. Potwierdź D-16. *Gotowe, gdy:* polecenia są sprawdzone i zapisane w §3.5.
+
+**Gotowe, gdy:** oba zadania są odhaczone.
+
+### Etap 1 — Szkielet aplikacji i interfejs
+
+**Cel:** aplikacja startuje, ma widok hosta i gościa, poprawne płótno i widoczne stany — jeszcze bez rysowania i bez sieci.
+
+**Model i moc:** opus · high — budowa interfejsu według znanych wzorców.
+
+**Czytaj:** §1.2, §3.2, §3.3, §4.1.
+
+**Zadania**
+
+- [ ] **E1-01 Punkt wejścia** — `index.html`, `src/app.js`, `styles/base.css`. Strona jako moduł ES, tryb ciemny, układ mobile-first. *Gotowe, gdy:* startuje z serwera lokalnego bez błędów w konsoli.
+- [ ] **E1-02 Wybór roli** — `src/app.js`, `src/ui/`. Adres z `?room=KOD` otwiera widok gościa; bez parametru jest ekran startowy: „Utwórz pokój” albo wpisanie kodu. *Gotowe, gdy:* oba wejścia prowadzą do właściwego, na razie pustego widoku.
+- [ ] **E1-03 Widok hosta** — `src/ui/host-ui.js`, `styles/host.css`. Scena na całe okno, panel pokoju (miejsce na kod, link i QR), nieaktywny przycisk OŻYW.
+- [ ] **E1-04 Widok gościa** — `src/ui/guest-ui.js`, `styles/guest.css`. Kartka do rysowania i pasek statusu; nic nie wychodzi poza ekran telefonu.
+- [ ] **E1-05 Płótno** — `src/drawing/canvas.js`. Skalowanie do `devicePixelRatio`; zmiana rozmiaru okna i orientacji nie niszczy treści.
+- [ ] **E1-06 Stany** — `src/ui/status-ui.js`. Widoczne stany: start, oczekiwanie, łączenie, połączono, błąd — na razie przełączane atrapą.
+
+**Testy etapu:** start z serwera lokalnego; brak błędów w konsoli; interfejs mieści się na telefonie i na desktopie; płótno poprawnie reaguje na zmianę rozmiaru okna.
+
+**Gotowe, gdy:** testy etapu mają wynik PASS na komputerze i na telefonie z Androidem.
+
+### Etap 2 — Rysowanie lokalne
+
+**Cel:** płynne rysowanie palcem, myszą i piórem; rysunek jest poprawnym modelem danych, gotowym do wysłania i ożywienia.
+
+**Model i moc:** opus · xhigh — wejście dotykowe ma pułapki, a kontrakt K-1 zostaje na cały projekt.
+
+**Czytaj:** §4.1, §4.2, §3.4 (K-1), D-03, D-14.
+
+**Zadania**
+
+- [ ] **E2-01 Model rysunku** — `src/drawing/strokes.js`, `tests/unit/strokes.test.js`. Kreski w logicznym układzie współrzędnych (D-14), opcjonalne pole `role` (D-03), bez zależności od DOM. *Gotowe, gdy:* kontrakt K-1 jest zapisany w §3.4, a testy mają wynik PASS.
+- [ ] **E2-02 Wejście wskaźnika** — `src/drawing/input.js`. Pointer Events: początek, ruch, koniec i anulowanie kreski; `setPointerCapture`; wiele kolejnych kresek.
+- [ ] **E2-03 Blokada gestów** — style i `input.js`. `touch-action: none` tylko na kartce; brak zaznaczania tekstu, przewijania i odświeżania przeciągnięciem w dół — sprawdzone na telefonie, bez zakładania, że sam CSS wystarczy.
+- [ ] **E2-04 Wygładzanie** — `src/drawing/smoothing.js` i test jednostkowy. Interpolacja i próbkowanie punktów bez odczuwalnego opóźnienia.
+- [ ] **E2-05 Wyczyść rysunek** — przycisk gościa czyszczący kartkę i model; minimum potrzebne do poprawienia pomyłki.
+
+**Testy etapu:** palec i mysz; ruchy szybkie i wolne; wiele kresek; zmiana orientacji; brak przewijania podczas rysowania; końcówka kreski nie ginie po wyjechaniu poza kartkę.
+
+**Gotowe, gdy:** testy etapu mają wynik PASS na telefonie z Androidem i na komputerze.
+
+### Etap 3 — Połączenie host–gość
+
+**Cel:** host stabilnie widzi rysowanie gościa na żywo, a stan połączenia po obu stronach jest prawdziwy i czytelny.
+
+**Model i moc:** opus · xhigh — protokół, ponowne połączenia i przypadki brzegowe sieci; błąd wychodzi tu dopiero na prawdziwych urządzeniach.
+
+**Czytaj:** §1.2, §4.3, §3.4 (K-1, K-2), D-01, D-07, D-11, D-15.
+
+**Zadania**
+
+- [ ] **E3-01 Kod pokoju** — `src/network/room-code.js`, `tests/unit/room-code.test.js`. Generowanie i walidacja czteroznakowego kodu bez mylących znaków.
+- [ ] **E3-02 Protokół** — `src/network/protocol.js`, `tests/unit/protocol.test.js`. Wiadomości z typem i wersją, `guestId`, pełna migawka rysunku przy każdym połączeniu. *Gotowe, gdy:* kontrakt K-2 jest zapisany w §3.4, a testy mają wynik PASS.
+- [ ] **E3-03 PeerJS** — `src/network/peer-manager.js`, `src/network/network.js`. Uzgodnij z użytkownikiem źródło biblioteki (przypięta wersja z CDN albo kopia w repozytorium); konfigurację sygnalizacji i STUN zapisz w §3.1. Reszta aplikacji zna tylko API z `network.js`.
+- [ ] **E3-04 Dołączanie** — obsługa `?room=KOD`, walidacja i statusy; zachowanie dla błędnego kodu, zajętego pokoju i sieci blokującej P2P wpisz do tabeli w §1.2.
+- [ ] **E3-05 Udostępnianie pokoju** — `src/ui/room-ui.js`. Link, kopiowanie i QR; biblioteka QR w przypiętej wersji, źródło uzgodnione jak w E3-03.
+- [ ] **E3-06 Rysunek na żywo** — `src/network/transport-queue.js`. Paczki punktów, kontrola częstotliwości, reakcja na przepełnienie bufora; host rysuje kreski gościa bez widocznego opóźnienia.
+- [ ] **E3-07 Odporność i wdrożenie testowe** — timeouty, rozłączenie, ponowne połączenie, odświeżenie strony, zamknięcie pokoju (uzupełnij tabelę w §1.2). Wdrożenie testowe na darmowy hosting z HTTPS: usługę wybiera użytkownik i sam je wykonuje albo wyraźnie zleca (D-15).
+- [ ] **E3-08 Testy sieciowe** — policz, w ilu sieciach P2P zawodzi, i zrewiduj D-11 przy warunku D-07; wynik trafia do podsumowania etapu.
+
+**Testy etapu:** dwie karty na jednym komputerze; telefon i komputer w jednej sieci; telefon przez sieć komórkową; błędny kod; zamknięcie karty; utrata sieci; ponowne wejście.
+
+**Gotowe, gdy:** testy etapu mają wynik PASS albo ograniczenie sieci jest opisane w §7.2. Etap 4 zaczyna się dopiero, gdy użytkownik potwierdzi, że ten przepływ jest stabilny.
+
+### Etap 4 — Pierwsze ożywienie stworka
+
+**Cel:** po kliknięciu OŻYW rysunek staje się stabilnie animowaną postacią na ekranie hosta.
+
+**Model i moc:** fable · high — kreatywne podejście: jak z dowolnych kresek zrobić żywą postać i jaką architekturę dać silnikowi.
+
+**Czytaj:** §1.3, §4.4, §4.5, §3.4 (K-1, K-3), D-02, D-03, D-13.
+
+**Zadania**
+
+- [ ] **E4-01 API silnika i piaskownica** — `src/creature/creature.js`, `src/creature/creature-config.js`, `dev/sandbox.html`. Publiczne API silnika oraz strona do prób bez sieci: rysujesz myszą, klikasz OŻYW. *Gotowe, gdy:* kontrakt K-3 jest zapisany w §3.4.
+- [ ] **E4-02 Parser rysunku** — `src/creature/creature-parser.js`, `tests/unit/creature-parser.test.js`. Wiele niezależnych kresek zamienia na opis postaci: oś ciała, przypisanie kresek, kandydaci na oczy. Bez założenia, że stworek to jedna kreska.
+- [ ] **E4-03 Pętla i pierwszy szkielet** — `src/creature/rig.js`, `src/creature/physics/springs.js`. Jedna pętla `requestAnimationFrame`, stały krok fizyki, limit skoku czasu; kręgosłup jako elastyczny łańcuch z przypiętymi punktami rysunku (D-13).
+- [ ] **E4-04 Renderer** — `src/creature/render/creature-renderer.js`. Rysowanie zdeformowanych kresek na scenie hosta.
+- [ ] **E4-05 Oczy i ruch spoczynkowy** — `src/creature/animation/blinking.js`. Oczy dodawane, gdy rysunek ich nie zawiera; mruganie; lekki ruch w spoczynku.
+- [ ] **E4-06 OŻYW u hosta** — podłączenie silnika do widoku hosta: start, zatrzymanie, ponowne ożywienie, odporność na szybkie klikanie.
+
+**Testy etapu:** rysunek krótki i długi; wiele oddzielnych kresek; bardzo mały i bardzo duży; bez oczu; szybkie klikanie OŻYW; ponowne ożywienie; zatrzymanie i wznowienie; 10 minut animacji bez rozjechania się kształtu.
+
+**Gotowe, gdy:** testy etapu mają wynik PASS, a parametry fizyki są wyłącznie w `creature-config.js`.
+
+### Etap 5 — Jakość fizyki i deformacji
+
+**Cel:** ruch sprawia wrażenie żywego organizmu — bezwładność, sprężystość, oddychanie — bez drgań i bez eksplozji energii.
+
+**Model i moc:** fable · high — kreatywne podejście: algorytmy deformacji, stabilność fizyki i wrażenie żywego ruchu.
+
+**Czytaj:** §1.3, §4.4, §4.5, §3.4 (K-3), D-12, D-13.
+
+**Zadania**
+
+- [ ] **E5-01 Analiza pierwszej wersji** — bez kodu produkcyjnego. Oceń ograniczenia oraz spline, fizykę łańcucha i FABRIK na prawdziwych rysunkach; zrewiduj D-12 i D-13 i popraw listę zadań tego etapu.
+- [ ] **E5-02 Wspólny szkielet dla wielu kresek** — `rig.js`. Tułów, kończyny, ogon i inne elementy jako jedna struktura deformacji.
+- [ ] **E5-03 Sprężyny i bezwładność** — `physics/springs.js`. Tłumienie i naturalne opóźnienie ruchu.
+- [ ] **E5-04 Stabilizacja** — `physics/constraints.js` i testy jednostkowe. Limity oraz ochrona przed oscylacją i rozjeżdżaniem geometrii.
+- [ ] **E5-05 Squash & stretch** — `animation/squash-stretch.js`. Reakcja na gwałtowne ruchy.
+- [ ] **E5-06 Oddychanie** — `animation/breathing.js`. Organiczny ruch w spoczynku.
+- [ ] **E5-07 Oczy** — lepsze mruganie i podążanie wzrokiem.
+
+**Testy etapu:** ruchy gwałtowne i łagodne; długie kończyny; rysunki rzadkie i gęste; dużo niezależnych kresek; brak eksplozji energii; brak drgań w spoczynku; kształt zachowany przy skręcaniu.
+
+**Gotowe, gdy:** testy etapu mają wynik PASS.
+
+### Etap 6 — Zachowania sterowane przez hosta
+
+**Cel:** host przełącza zachowania stworka przyciskami, a nowy tryb dodaje się bez przepisywania silnika.
+
+**Model i moc:** opus · high — budowa na gotowym silniku według kontraktu K-4.
+
+**Czytaj:** §3.4 (K-2, K-3, K-4), §4.3, D-02, D-06.
+
+**Zadania**
+
+- [ ] **E6-01 System zachowań** — `src/creature/animation/behavior-manager.js`. Wspólny interfejs zachowania, przełączanie, priorytety. *Gotowe, gdy:* kontrakt K-4 jest zapisany w §3.4.
+- [ ] **E6-02 Odkrywca** — autonomiczne zwiedzanie sceny.
+- [ ] **E6-03 Podążanie** — stworek idzie za kursorem lub palcem hosta.
+- [ ] **E6-04 Impreza** — osobne zachowanie, niezależne od pozostałych.
+- [ ] **E6-05 Panel hosta** — przyciski trybów w `host-ui.js` (D-06).
+- [ ] **E6-06 Stan u gościa** — statusy hosta w protokole (ożywiony, aktywny tryb) i zachowanie przy utracie połączenia. Zdecyduj z użytkownikiem, czy gość ma też prowadzić stworka palcem.
+
+**Testy etapu:** przełączanie trybów w trakcie ruchu; szybkie wielokrotne przełączanie; opóźnienia sieci; utrata połączenia; zgodność stanu pokazywanego gościowi ze stanem hosta.
+
+**Gotowe, gdy:** testy etapu mają wynik PASS.
+
+### Etap 7 — Dźwięk i muzyka
+
+**Cel:** dźwięk ożywienia i podstawowa kontrola głośności; muzyka i taniec jako osobny, najpierw zaprojektowany podetap.
+
+**Model i moc:** opus · high — Web Audio to znany wzorzec, a muzyka na razie tylko się projektuje.
+
+**Czytaj:** §3.3, D-07, D-17.
+
+**Zadania**
+
+- [ ] **E7-01 Menedżer dźwięku** — `src/audio/audio-manager.js`. Web Audio API; `AudioContext` uruchamiany dopiero po interakcji użytkownika; głośność i wyciszenie. Na starcie potwierdź D-17.
+- [ ] **E7-02 Dźwięk ożywienia** — krótki efekt, najlepiej syntezowany, bez plików do pobrania; odporny na wielokrotne wyzwolenie.
+- [ ] **E7-03 Kontrolki** — głośność i wyciszenie w panelu hosta.
+- [ ] **E7-04 Muzyka i taniec — projekt** — bez kodu: skąd muzyka (zgodnie z D-07), jak taniec synchronizuje się ze schematem i z czasem, co przy opóźnieniach. Rozbij na zadania i dopisz je tutaj.
+
+**Testy etapu:** pierwszy dźwięk po interakcji; wyciszenie; brak dźwięku; wielokrotne wyzwolenie efektu; różnice między urządzeniami.
+
+**Gotowe, gdy:** testy etapu mają wynik PASS, a podetap muzyki jest rozpisany na zadania albo świadomie odłożony.
+
+### Etap 8 — Optymalizacja i publikacja
+
+**Cel:** aplikacja publicznie dostępna przez HTTPS, sprawdzona na realnych urządzeniach, z opisanymi ograniczeniami.
+
+**Model i moc:** opus · high — pomiary wskazują, co poprawić; sama publikacja jest prosta.
+
+**Czytaj:** §6.2, §6.3, D-07, D-08, D-15.
+
+**Zadania**
+
+- [ ] **E8-01 Pomiary** — `src/utils/performance.js`. Czas klatki oraz liczba i rozmiar wiadomości.
+- [ ] **E8-02 Pętla animacji** — usuń zbędne alokacje wskazane przez pomiary.
+- [ ] **E8-03 Urządzenia** — słabszy telefon, obie orientacje, różne rozmiary ekranu.
+- [ ] **E8-04 Publikacja** — docelowy darmowy hosting z HTTPS (D-07, D-15) i polityka cache dla plików modułów.
+- [ ] **E8-05 Testy przed publikacją** — pełna lista z §6.2, z różnych lokalizacji i sieci.
+- [ ] **E8-06 Instrukcja** — `README.md`: krótko dla hosta i gościa, ze znanymi ograniczeniami.
+
+**Gotowe, gdy:** aplikacja działa przez HTTPS, a podstawowy scenariusz przechodzi na realnych urządzeniach w różnych sieciach, z udokumentowanymi ograniczeniami.
+
+## 6. Testy
+
+Plan nie prowadzi dziennika testów. Wynik testów etapu trafia jednym zdaniem do podsumowania etapu w §7.1, a nierozwiązany błąd — do §7.2.
+
+### 6.1 Test podstawowy po każdej zmianie
+
+Uruchamiaj punkty dostępne na danym etapie. Testy jednostkowe (`node --test`) uruchamiaj w całości po każdej zmianie logiki.
+
+| Nr | Sprawdzenie | Od etapu |
+|---|---|---|
+| T1 | Aplikacja startuje bez błędów składni i importów | 1 |
+| T2 | W konsoli nie ma nowych błędów | 1 |
+| T3 | Gość rysuje palcem lub myszą | 2 |
+| T4 | Strona nie przewija się podczas rysowania | 2 |
+| T5 | Host tworzy pokój | 3 |
+| T6 | Gość dołącza poprawnym linkiem | 3 |
+| T7 | Host widzi prawdziwy stan połączenia | 3 |
+| T8 | Host widzi rysunek na żywo | 3 |
+| T9 | OŻYW uruchamia animację | 4 |
+| T10 | Dotychczasowe zachowania stworka nadal działają | 6 |
+
+### 6.2 Testy przed publikacją
+
+| Nr | Test |
+|---|---|
+| P1 | Telefon z Androidem (Chrome) jako gość |
+| P2 | Komputer jako host |
+| P3 | Obie strony w jednej sieci Wi-Fi |
+| P4 | Gość przez sieć komórkową |
+| P5 | Host i gość w dwóch różnych sieciach |
+| P6 | Odświeżenie strony gościa i hosta |
+| P7 | Rozłączenie i ponowne połączenie |
+| P8 | Błędny kod pokoju |
+| P9 | Długie rysowanie, wiele kresek |
+| P10 | Długa sesja animacji |
+| P11 | Brak dźwięku i wyciszenie (od etapu 7) |
+
+iOS/Safari: NOT RUN — brak urządzenia (D-08).
+
+### 6.3 Urządzenia i sieci testowe
+
+- Host: komputer z Windows 10, Chrome lub Edge.
+- Gość: telefon z Androidem, Chrome.
+- Sieci: domowe Wi-Fi oraz transmisja danych w telefonie (wymaga wdrożenia z E3-07).
+- Testy na telefonie i w sieci komórkowej wykonuje użytkownik. Asystent przygotowuje listę kroków i nie wpisuje PASS za test, którego nie widział.
+
+## 7. Stan projektu
+
+### 7.1 Status etapów
+
+Jedyna pamięć o zakończonych etapach: status i podsumowanie do dwóch zdań (najwyżej 300 znaków) — co działa i jaki był wynik testów. Wpis powstaje raz, na końcu etapu.
+
+| Etap | Status | Podsumowanie |
+|---|---|---|
+| 0. Fundament projektu | DONE | Repozytorium (LF, `.gitignore`); `tools/dev-server.mjs` działa przez localhost i adres LAN, `node --test` 4/4 PASS. Dostęp z telefonu: BLOCKED przez Zaporę Windows (§7.2). |
+| 1. Szkielet aplikacji i interfejs | TODO | |
+| 2. Rysowanie lokalne | TODO | |
+| 3. Połączenie host–gość | TODO | |
+| 4. Pierwsze ożywienie stworka | TODO | |
+| 5. Jakość fizyki i deformacji | TODO | |
+| 6. Zachowania sterowane przez hosta | TODO | |
+| 7. Dźwięk i muzyka | TODO | |
+| 8. Optymalizacja i publikacja | TODO | |
+
+Statusy: `TODO`, `IN PROGRESS`, `BLOCKED`, `DONE`.
+
+### 7.2 Znane problemy
+
+Tylko problemy otwarte. Rozwiązany problem usuwa się z tabeli.
+
+| Problem | Priorytet | Jak odtworzyć |
+|---|---|---|
+| Telefon nie otwiera serwera lokalnego: sieć komputera ma profil Publiczny, Zapora Windows nie przepuszcza Node. Naprawa (użytkownik): profil Prywatny i „Zezwól” dla Node.js w sieciach prywatnych | wysoki — blokuje testy telefonu od etapu 1 | `node tools/dev-server.mjs`, na telefonie w tej samej sieci adres „Telefon (Wi-Fi)” z konsoli |
+
+### 7.3 Ryzyka
+
+| ID | Ryzyko | Waga | Jak ograniczamy |
+|---|---|---|---|
+| R-1 | Część sieci (restrykcyjny NAT, firewall) blokuje P2P, a płatny TURN jest wykluczony (D-07) | wysoka | czytelny komunikat (E3-04); pomiar skali i ocena darmowych alternatyw (E3-08) |
+| R-2 | Dowolnych kresek nie da się pewnie zamienić w sensowny szkielet | wysoka | wspólny szkielet niewymagający rozpoznania części (D-13); piaskownica do szybkich prób (E4-01) |
+| R-3 | Publiczny serwer sygnalizacji PeerJS bywa wolny lub niedostępny | średnia | timeouty i prawdziwe statusy (E3-07); własne API sieci pozwala wymienić technologię (D-11) |
+| R-4 | Niestabilna fizyka: eksplozja energii, drgania w spoczynku | średnia | stały krok, limity, testy stabilności (E4-03, E5-04) |
+| R-5 | Biblioteki z CDN (PeerJS, QR) zmieniają wersję albo znikają | średnia | przypięte wersje; decyzja CDN czy kopia w repozytorium (E3-03, E3-05) |
+| R-6 | iOS/Safari nie jest testowany (D-08) | średnia | opisać jako ograniczenie; nie obiecywać działania |
+| R-7 | Czteroznakowy kod to nie zabezpieczenie; możliwe kolizje identyfikatorów na publicznym serwerze | niska | jeden gość na pokój, ponowne losowanie kodu, ocena dodatkowych środków (E3-01, E3-04) |
+| R-8 | Plan rozjeżdża się z kodem albo puchnie od dopisków | średnia | postęp wynika z pól wyboru, nie z opisów; kontrola `--sprawdz` pilnuje spójności i zwięzłości; briefing ostrzega o plikach nowszych niż plan |
+
+### 7.4 Pomysły poza zakresem
+
+Nowy pomysł trafia tutaj jednym wierszem, a nie do kodu. Do realizacji przechodzi dopiero jako zadanie w §5, po decyzji użytkownika.
+
+- Wielu gości w pokoju: każdy ze swoim stworkiem albo wspólny rysunek.
+- Podgląd ożywionego stworka u gościa.
+- Zapis stworka u hosta albo galeria.
+- Suwaki parametrów fizyki na żywo w panelu hosta.
+- Oznaczanie przez gościa, która kreska jest tułowiem, kończyną lub okiem (pole `role` w K-1 już to przewiduje).
+- Cofnięcie ostatniej kreski, kolory i grubość pędzla.
+- Prowadzenie stworka palcem gościa (decyzja w E6-06).
+
+## 8. Mechanizm sesji
+
+Instrukcja dla użytkownika. Asystent zagląda tutaj tylko wtedy, gdy mechanizm wymaga naprawy.
+
+### 8.1 Jak to działa
+
+1. Jedno okno rozmowy realizuje jeden etap. Przy starcie okna w tym folderze — także po `/clear`, po wznowieniu i po kompaktowaniu — Claude Code uruchamia hook `SessionStart` zapisany w `.claude/settings.json`.
+2. Hook woła `node .claude/hooks/session-briefing.mjs`. Skrypt czyta ten plik i składa briefing: sekcję 0, sekcję aktywnego etapu i mapę numerów wierszy. Sam dolicza postęp etapu, pierwsze niezrobione zadanie, zalecany model i moc oraz podsumowanie poprzedniego etapu.
+3. Każde okno dostaje więc te same zasady i ten sam przebieg pracy; różni się tylko etapem. Pracę zaczyna zwykły tekst wklejany przez użytkownika (§8.2) — celowo nie polecenie ze slashem, bo panel VS Code nie pokazał polecenia projektu. Skilli ani innych hooków projekt nie ma i nie potrzebuje: drugi opis „jak pracować” byłby drugim źródłem prawdy.
+4. Hook nie przełącza modelu sam — hook startowy nie ma takiej możliwości. Pokazuje zalecenie na starcie okna i zgłasza, gdy okno działa na innym modelu. Model zmienia się poleceniem `/model`, moc poleceniem `/effort`; mocy hook nie widzi, więc jej nie sprawdza.
+5. Claude Code przyjmuje z hooka najwyżej 10 000 znaków, dlatego skrypt pilnuje rozmiaru, a resztę planu asystent doczytuje punktowo.
+
+Skrypt tylko czyta pliki w folderze projektu: niczego nie zapisuje, nie uruchamia innych programów i nie łączy się z siecią.
+
+### 8.2 Jak pracować
+
+Nowy etap — nowe okno i jedno wklejone polecenie, zawsze to samo:
+
+```text
+START ETAPU — Live Creature. Wykonaj listę „Start” z sekcji 0.3 briefingu sesji. Jeśli w tej rozmowie nie ma bloku „LIVE CREATURE — BRIEFING SESJI”, najpierw uruchom: node .claude/hooks/session-briefing.mjs --podglad i potraktuj wynik jako briefing.
+```
+
+- Polecenie działa niezależnie od tego, czy hook wczytał briefing: w razie potrzeby asystent wczytuje go skryptem.
+- Asystent zaczyna odpowiedź od wiersza stanu (numer i nazwa etapu, postęp, pierwsze zadanie, zalecany model i moc, źródło briefingu), więc od razu widać, co startuje. Przy innym modelu niż zalecany pyta, czy kontynuować — wtedy przełącz model i potwierdź.
+- Etap przerwany w połowie: nowe okno i to samo polecenie — odhaczone zadania mówią, gdzie stanęła praca.
+- Inny etap niż aktywny: dopisz numer zaraz po słowach „START ETAPU”, np. „START ETAPU 3 — Live Creature. …”; asystent najpierw zapyta, czy na pewno zmienić kolejność.
+- Wynik testu ręcznego: „testy etapu 2 przeszły na telefonie”.
+- Zmiana planu bez kodowania: „zmieniam decyzję D-06: …” albo „dopisz pomysł: …”.
+
+### 8.3 Co zmienia się w planie
+
+W trakcie pracy zmieniają się tylko pola wyboru zadań, „Stan bieżący” i wiersz etapu w §7.1. Decyzje, kontrakty i otwarte problemy — wyłącznie wtedy, gdy naprawdę się zmieniły. Nie ma dziennika sesji ani dziennika testów; historia jest w commitach. Kontrola `--sprawdz` odrzuca podsumowanie etapu dłuższe niż 300 znaków i ostrzega, gdy plan przekracza 750 wierszy.
+
+### 8.4 Pliki, podgląd, naprawa
+
+| Plik | Rola |
+|---|---|
+| `plan_pracy_live_creature.md` | treść briefingu: sekcja 0 między znacznikami `BRIEFING:START` i `BRIEFING:END` oraz sekcje `### Etap N` |
+| `.claude/settings.json` | rejestruje hook `SessionStart` |
+| `.claude/hooks/session-briefing.mjs` | składa briefing, pilnuje limitu, sprawdza spójność i zwięzłość planu |
+| `CLAUDE.md` | awaryjny wskaźnik: gdy hook nie zadziała, każe przeczytać sekcję 0 i powiedzieć o tym użytkownikowi |
+
+- Podgląd tego, co dostaje okno rozmowy: `node .claude/hooks/session-briefing.mjs --podglad` (dla innego etapu dodaj `--etap 3`).
+- Kontrola planu: `node .claude/hooks/session-briefing.mjs --sprawdz`.
+- W planie muszą zostać nienaruszone: oba znaczniki briefingu, wiersz „Aktywny etap” z samą liczbą, nagłówki `### Etap N — nazwa`, wiersze `**Model i moc:** model · moc`, wiersze zadań zaczynające się od pola wyboru i pogrubionego identyfikatora `E#-##` oraz tabela w §7.1.
+- Briefing się nie pojawia: sprawdź `/hooks` w Claude Code (hook powinien być na liście), czy folder jest zaufany i czy `node` działa w terminalu. Zmiana w `.claude/settings.json` działa od następnego okna. Praca nie staje: polecenie startowe z §8.2 wczytuje wtedy briefing skryptem.
+- Hook zgłasza, że nie znajduje skryptu: w `.claude/settings.json` usuń wiersz `"args"`, a jako `"command"` wpisz `node \"$CLAUDE_PROJECT_DIR/.claude/hooks/session-briefing.mjs\"` — to postać uruchamiana przez powłokę zamiast bezpośredniej.
+- Wyłączenie mechanizmu: usuń blok `SessionStart` z `.claude/settings.json`.

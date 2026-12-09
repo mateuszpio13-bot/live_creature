@@ -1,0 +1,2 @@
+# Wszystkie pliki tekstowe z końcami linii LF — niezależnie od core.autocrlf na danym komputerze
+* text=auto eol=lf

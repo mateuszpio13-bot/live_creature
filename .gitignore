@@ -1,0 +1,16 @@
+# Zależności — projekt ich nie wymaga (D-07), ale gdyby się pojawiły, nie trafiają do repozytorium
+node_modules/
+
+# Lokalne ustawienia Claude Code danej osoby; wspólne są w .claude/settings.json
+.claude/settings.local.json
+
+# Pliki edytora i systemu
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logi i pliki tymczasowe
+*.log
+*.tmp
