@@ -114,6 +114,25 @@ test('limit prędkości: wystrzelony węzeł nie przekracza maxSpeed', () => {
   }
 });
 
+test('masy węzłów: lekki wraca do kotwicy szybko, ciężki sunie dłużej — oba docierają (E5-03)', () => {
+  // Same kotwice (bez sprężyn strukturalnych): dwa węzły wychylone identycznie, różne masy.
+  const chain = createSpringChain({
+    rest: [0, 0, 0, 100],
+    ...OPTIONS,
+    structuralStiffness: 0,
+    masses: [4, 0.25],
+  });
+  chain.positions[0] += 50;
+  chain.positions[2] += 50;
+  run(chain, 0.6);
+  const heavy = Math.abs(chain.positions[0]);
+  const light = Math.abs(chain.positions[2]);
+  assert.ok(light < heavy / 3, `lekki ${light} powinien być znacznie bliżej spoczynku niż ciężki ${heavy}`);
+  run(chain, 10);
+  assert.ok(Math.abs(chain.positions[0]) < 1, `ciężki nie wrócił: ${chain.positions[0]}`);
+  assert.ok(Math.abs(chain.positions[2]) < 1, `lekki nie wrócił: ${chain.positions[2]}`);
+});
+
 test('węzły w jednym punkcie nie psują kroku (kierunek odcinka nieokreślony)', () => {
   const chain = createSpringChain({ rest: [500, 500, 500, 500, 500, 600], ...OPTIONS });
   chain.positions[0] += 10;

@@ -55,6 +55,7 @@ export function createCreature(snapshot, { container, config = CREATURE_CONFIG }
     strokes: rig.strokes,
     style: strokeStyle,
     eyes: eyes.eyes,
+    config,
   });
   const scene = createCanvas(container, {
     label: 'Ożywiony stworek',
@@ -68,7 +69,10 @@ export function createCreature(snapshot, { container, config = CREATURE_CONFIG }
   const onFrame = (time) => {
     frameRequest = requestAnimationFrame(onFrame);
     // Pierwsza klatka po starcie i po wznowieniu nie ma poprzedniej — bez skoku czasu.
-    rig.update(lastFrameTime === 0 ? 0 : time - lastFrameTime);
+    const repaired = rig.update(lastFrameTime === 0 ? 0 : time - lastFrameTime);
+    // Zdrowy stan nie potrzebuje napraw: wartość nieskończona w łańcuchu to błąd kodu, który go
+    // ruszał (np. zachowania), więc ma zostawić ślad (§4.1); logger sam tłumi powtórki.
+    if (repaired > 0) logger.warn('creature', `wartości nieskończone w łańcuchu — naprawione węzły: ${repaired}`);
     lastFrameTime = time;
     rig.pose();
     // Oczy i mruganie idą za zegarem symulacji: zatrzymany stworek nie mruga.

@@ -10,14 +10,14 @@
 
 <!-- BRIEFING:START — treść do znacznika END trafia do każdego nowego okna rozmowy; pilnuj zwięzłości (kontrola: --sprawdz) -->
 
-**Live Creature** to aplikacja webowa: host tworzy pokój (kod, link, QR), gość dołącza z telefonu i rysuje stworka, rysunek płynie na żywo do hosta, a po kliknięciu **OŻYW** zamienia się na ekranie hosta w organicznie poruszającą się postać. Technika: czyste ES Modules bez bundlera, Canvas 2D, WebRTC przez PeerJS, hosting statyczny. Zakres pierwszej wersji: jeden gość, stworka renderuje tylko host, sesja tymczasowa, zero kosztów (decyzje: §2).
+**Live Creature** to aplikacja webowa: host tworzy pokój (kod, link, QR), gość dołącza z telefonu i rysuje stworka, rysunek płynie na żywo do hosta, a po kliknięciu **OŻYW** zamienia się na ekranie hosta w organicznie poruszającą się postać. Technika: czyste ES Modules bez bundlera, Canvas 2D, WebRTC przez PeerJS, hosting statyczny. Zakres pierwszej wersji: jeden gość, stworek u hosta i gościa, sesja tymczasowa, zero kosztów (decyzje: §2).
 
 ### 0.1 Stan bieżący
 
 | Pole | Wartość |
 |---|---|
-| Aktywny etap | 5 |
-| Czeka na użytkownika | test E4 na telefonie (D-08) |
+| Aktywny etap | 6 |
+| Czeka na użytkownika | — |
 
 ### 0.2 Zasady
 
@@ -122,7 +122,7 @@ Odpowiada to etapom 0–4 razem z wdrożeniem testowym z E3-07. Etapy 5–8 podn
 
 Kolejność priorytetów: najpierw niezawodny przepływ host–gość i poprawne dane rysunku, potem stabilne ożywienie, dopiero potem zachowania, efekty i muzyka.
 
-Poza pierwszą wersją (świadomie odłożone, lista w §7.4): wielu gości, podgląd stworka u gościa, zapis stworków, suwaki fizyki na żywo, oznaczanie części rysunku, gwarancja działania na iOS, jakiekolwiek płatne usługi.
+Poza pierwszą wersją (świadomie odłożone, lista w §7.4): wielu gości, zapis stworków, suwaki fizyki na żywo, oznaczanie części rysunku, gwarancja działania na iOS, jakiekolwiek płatne usługi.
 
 ## 2. Decyzje
 
@@ -141,8 +141,8 @@ Statusy: **POTWIERDZONA** — wybór użytkownika. **ZAŁOŻENIE** — przyjęte
 | D-09 | Praca wyłącznie w folderze `live_creature`; nic nie jest pobierane ani instalowane bez zgody | POTWIERDZONA 2026-12-09 | — | Zasada 1 w §0.2. Biblioteki zewnętrzne dochodzą dopiero po uzgodnieniu ich źródła. |
 | D-10 | Asystent: Claude Code w VS Code; jedno okno rozmowy na etap; ten plik jest jedynym źródłem prawdy, wczytywanym hookiem; plan przechowuje stan i krótkie podsumowania etapów, bez dzienników | POTWIERDZONA 2026-12-09 | — | Mechanizm w §8. Nie powstają osobne dokumenty o projekcie, dzienniki sesji ani archiwa; historia jest w commitach. |
 | D-11 | PeerJS zostaje, ale za własnym API w `network/` | POTWIERDZONA 2026-12-09 | — | Technologię połączenia da się wymienić bez zmian w reszcie aplikacji. Rewizja E3-08: to, czy sieć przepuści połączenie, zależy od NAT i przekaźnika, a nie od biblioteki — inna biblioteka WebRTC tego nie zmieni; PeerJS i jego publiczny serwer sygnalizacji działają (testy na prawdziwym serwerze, także z GitHub Pages). |
-| D-12 | Canvas 2D | ZAŁOŻENIE | E5-01 | WebGL tylko wtedy, gdy jakość deformacji naprawdę tego wymaga. |
-| D-13 | Stworek to wspólny szkielet (kręgosłup z fizyką) z przypiętymi punktami rysunku, a nie niezależnie poruszające się kreski | ZAŁOŻENIE | E5-01 | Kształt nie rozjeżdża się w ruchu; parser i format K-1 nie zakładają jednej kreski. |
+| D-12 | Canvas 2D | ZAŁOŻENIE | — | WebGL tylko wtedy, gdy jakość deformacji naprawdę tego wymaga. Rewizja E5-01 (pomiary): przy limitach K-1 (1000 kresek, 20 000 punktów) parser 6 ms, fizyka+poza 1,1 ms/klatkę, typowy rysunek 0,02 ms — Canvas 2D wystarcza. |
+| D-13 | Stworek to wspólny szkielet (kręgosłup z fizyką) z przypiętymi punktami rysunku, a nie niezależnie poruszające się kreski | ZAŁOŻENIE | — | Kształt nie rozjeżdża się w ruchu; parser i format K-1 nie zakładają jednej kreski. Rewizja E5-01 (pomiary): potwierdzona — energia nie rośnie (10 min zaburzeń), po impulsie powrót do rysunku w 1–2 s, bez NaN; granice jakości (skok ramki przy węzłach, przejściowy rozciąg, absolutny limit prędkości, identyczna dynamika każdego stworka) adresują E5-02…E5-04. FABRIK jako odwrotna kinematyka do celu jest w E5 zbędny (ewentualnie E6, gdyby zachowanie sięgało do celu), ale jego mechanika przebiegów przód–tył wchodzi w E5-04 jako projekcja ograniczająca rozciąg segmentów. |
 | D-14 | Rysunek żyje w logicznym układzie współrzędnych. Pusta kartka przyjmuje proporcje ekranu gościa (w granicach 1:2–2:1), pierwsza kreska zamraża je do wyczyszczenia, a proporcje są zapisane w rysunku | POTWIERDZONA 2026-12-09 | — | Wygląda tak samo u gościa i hosta, niezależnie od ekranu; obrót w trakcie rysowania zmniejsza kartkę, a nie zmienia jej kształtu; host i silnik przyjmują każde proporcje z tego zakresu. |
 | D-15 | Wdrożenie testowe na darmowym hostingu statycznym już w etapie 3 | POTWIERDZONA 2026-12-09 | — | Test z sieci komórkowej wymaga publicznego adresu HTTPS. Wybór użytkownika z E3-07: GitHub Pages z publicznego repozytorium `mateuszpio13-bot/live_creature` (§3.1). Pages podaje pliki z `Cache-Control: max-age=600`, więc po wdrożeniu przeglądarka może jeszcze do 10 min używać starych modułów (polityka cache: E8-04). |
 | D-16 | Testy jednostkowe wbudowanym `node --test`, bez zależności | ZAŁOŻENIE | — | Logika jest oddzielona od DOM, żeby dało się ją uruchomić w Node. Sprawdzone w E0-02: działa bez `package.json`. |
@@ -220,7 +220,8 @@ live_creature/
 │   │   │   └── constraints.js    # ograniczenia i stabilizacja
 │   │   ├── animation/
 │   │   │   ├── breathing.js
-│   │   │   ├── blinking.js
+│   │   │   ├── blinking.js           # oczy: dorysowanie, mruganie, powieki
+│   │   │   ├── gaze.js               # wzrok: dokąd patrzą oczy
 │   │   │   ├── squash-stretch.js
 │   │   │   └── behavior-manager.js   # zachowania (kontrakt K-4)
 │   │   └── render/
@@ -239,7 +240,8 @@ live_creature/
 │   └── sandbox.html              # próby silnika stworka bez sieci (E4-01)
 ├── tools/
 │   ├── dev-server.mjs            # lokalny serwer statyczny, dostępny z telefonu (§3.5)
-│   └── browser-check.mjs         # test stron w Edge bez okna: konsola, przepełnienia, zrzuty (§3.5)
+│   ├── browser-check.mjs         # test stron w Edge bez okna: konsola, przepełnienia, zrzuty (§3.5)
+│   └── creature-stage-tests.mjs  # ruch i oczy stworka na realistycznych rysunkach, bez przeglądarki (§3.5)
 └── tests/
     ├── unit/                     # testy `node --test`, plik `nazwa.test.js` na moduł
     └── browser/                  # scenariusze `browser-check` (np. rysowanie prawdziwym wejściem)
@@ -288,6 +290,7 @@ Wymagania znane już teraz:
 - Uruchamianie aplikacji lokalnie: `node tools/dev-server.mjs` (port 8080, inny: `--port N`) — własny serwer na wbudowanych modułach Node, bez Live Server. Wypisuje adres dla komputera i adres `http://192.168.x.x:8080/` dla telefonu w tej samej sieci; nie serwuje plików z kropką (`.git`, `.claude`) i wyłącza pamięć podręczną. Telefon dosięgnie serwera tylko wtedy, gdy Zapora Windows przepuszcza Node w profilu sieci komputera. Serwer lokalny służy tylko do pracy w domowej sieci; znajomi łączą się przez internet z hostingu HTTPS (D-15, E3-07).
 - Testy jednostkowe: `node --test` w folderze projektu (D-16) — uruchamia wszystkie pliki `tests/unit/*.test.js`; bez `package.json` i bez zależności.
 - Test w przeglądarce: `node tools/browser-check.mjs` — Edge wbudowany w Windows, bez okna i bez instalacji. Sam startuje serwer na 127.0.0.1, otwiera start, hosta i gościa w rozmiarach telefonu (pion, poziom) i laptopa, zgłasza błędy konsoli, nieudane żądania, poziome przepełnienie i nachodzące na siebie elementy. Wynik: PASS, FAIL (kod 1) albo BLOCKED (kod 2); zrzuty w `.cache/browser-check/shots/`. `--url https://mateuszpio13-bot.github.io/live_creature/` sprawdza wdrożenie, `--scenario plik.json` — własne kroki (format w nagłówku narzędzia), w tym przeciągnięcia prawdziwą myszą i dotykiem oraz gest dwoma palcami (`"pinch"`; po nim Edge bez okna nie przekazuje dotyku stronom wczytanym później, więc takie kroki idą na koniec scenariusza); rysowanie: `--scenario tests/browser/drawing.json` (pełnego ekranu Edge bez okna zawsze odmawia, więc kroki E3-11 podstawiają przeglądarkę — prawdziwe przełączenie sprawdza telefon). Serwer sygnalizacji PeerJS jest w testach zablokowany, chyba że scenariusz ma `"signaling": true` — jak `tests/browser/joining.json` (host i goście w ramkach jednej karty, prawdziwy serwer; wynik zależy od internetu) , `tests/browser/sharing.json` (link, kopiowanie, QR) i `tests/browser/live-drawing.json` (gość w ramce rysuje prawdziwą myszą — `"frame"` w kroku; host ma ten sam rysunek po kreskach, cofnięciu, wyczyszczeniu, starciu gumką, zerwaniu połączenia (gość wraca sam) i odświeżeniu strony gościa, opóźnienie mierzone od puszczenia myszy) i `tests/browser/host-recovery.json` (host i gość w osobnych ramkach: odświeżenie hosta z tym samym kodem, utrata serwera sygnalizacji, zamknięcie pokoju „Wstecz” i zamknięciem karty hosta — ten krok czeka na koniec serii prób, ok. 50 s). Emulacja nie zastępuje telefonu: dotyk, gesty i sieć sprawdza użytkownik (§6.3).
+- Testy ruchu stworka: `node tools/creature-stage-tests.mjs` (ok. 10 s) — parser i szkielet na realistycznych rysunkach, bez przeglądarki: wybór oczu i głowy, ruchy łagodne i gwałtowne, rozciąg tuszu, energia, gładkość pozy, wydajność przy limitach K-1. Wynik PASS albo FAIL (kod 1); progi z uzasadnieniem w nagłówku narzędzia. Uruchamiaj po zmianach w fizyce, deformacji, oczach albo ich parametrach i na koniec etapu.
 - Kontrola planu i briefingu: `node .claude/hooks/session-briefing.mjs --sprawdz`.
 
 ## 4. Standardy techniczne
@@ -455,13 +458,13 @@ Każdy etap ma dwa wiersze sterujące. **Model i moc** to zalecenie w postaci `m
 
 **Zadania**
 
-- [ ] **E5-01 Analiza pierwszej wersji** — bez kodu produkcyjnego. Oceń ograniczenia oraz spline, fizykę łańcucha i FABRIK na prawdziwych rysunkach; zrewiduj D-12 i D-13 i popraw listę zadań tego etapu.
-- [ ] **E5-02 Wspólny szkielet dla wielu kresek** — `rig.js`. Tułów, kończyny, ogon i inne elementy jako jedna struktura deformacji.
-- [ ] **E5-03 Sprężyny i bezwładność** — `physics/springs.js`. Tłumienie i naturalne opóźnienie ruchu.
-- [ ] **E5-04 Stabilizacja** — `physics/constraints.js` i testy jednostkowe. Limity oraz ochrona przed oscylacją i rozjeżdżaniem geometrii.
-- [ ] **E5-05 Squash & stretch** — `animation/squash-stretch.js`. Reakcja na gwałtowne ruchy.
-- [ ] **E5-06 Oddychanie** — `animation/breathing.js`. Organiczny ruch w spoczynku.
-- [ ] **E5-07 Oczy** — lepsze mruganie i podążanie wzrokiem. Z audytu E4: głowę osi wskazuje średnia kandydatów na oczy (plamka przy ogonie może ją przeciągnąć), powieka ściska oko zawsze w pionie świata (przy ukośnej osi mruga pod złym kątem), a dorysowane oczy są w kolorze kresek (na tuszu ciała zlewają się z nim) — popraw tutaj.
+- [x] **E5-01 Analiza pierwszej wersji** — bez kodu produkcyjnego. Oceń ograniczenia oraz spline, fizykę łańcucha i FABRIK na prawdziwych rysunkach; zrewiduj D-12 i D-13 i popraw listę zadań tego etapu.
+- [x] **E5-02 Gładka deformacja** — `rig.js`. Ciągła ramka wzdłuż wygładzonego kręgosłupa (interpolacja kierunków segmentów) zamiast skoku pozy na granicach segmentów: dziś punkt odsunięty o d skacze przy węźle o 2·|d|·sin(Δθ/2) — zmierzone w E5-01 do 10% długości osi przy zgięciu 120°, z fałdowaniem tuszu po wewnętrznej stronie łuku. Porównanie przed/po (zasada 8).
+- [x] **E5-03 Sprężyny i bezwładność** — `physics/springs.js`. Masa węzła z lokalnej gęstości tuszu (ciężki tułów, lekki ogon) i dynamika spoczynku zależna od proporcji rysunku — dziś każdy stworek faluje identycznie, bo parametry nie zależą od kształtu; tłumienie i naturalne opóźnienie ruchu zostają.
+- [x] **E5-04 Stabilizacja** — `physics/constraints.js` i testy jednostkowe. Twardy limit rozciągu segmentów po całkowaniu projekcją w stylu FABRIK — przebiegi przód–tył po łańcuchu z pasmem tolerancji (np. ±15%), żeby zostawić naturalny squash (w E5-01 rozciąg przejściowo 32–127%, na malutkim rysunku 622%); limit prędkości względem długości osi zamiast absolutnego `maxSpeed` (ten sam impuls niszczy geometrię małego stworka); ochrona przed oscylacją.
+- [x] **E5-05 Squash & stretch** — `animation/squash-stretch.js`. Reakcja na gwałtowne ruchy.
+- [x] **E5-06 Oddychanie** — `animation/breathing.js`. Organiczny ruch w spoczynku.
+- [x] **E5-07 Oczy** — lepsze mruganie i podążanie wzrokiem. Z audytu E4: głowę osi wskazuje średnia kandydatów na oczy (plamka przy ogonie może ją przeciągnąć), powieka ściska oko zawsze w pionie świata (przy ukośnej osi mruga pod złym kątem), a dorysowane oczy są w kolorze kresek (na tuszu ciała zlewają się z nim) — popraw tutaj. Z analizy E5-01: u stworka z osią poziomą (widok z boku) oba narysowane oczy leżą po tej samej stronie osi, więc reguła przeciwnych stron je odrzuca i stworek dostaje sztuczne zamiast swoich; na gęstych bazgrołach kandydatów są dziesiątki (38 na 60 kresek) i losowa para zaczyna mrugać.
 
 **Testy etapu:** ruchy gwałtowne i łagodne; długie kończyny; rysunki rzadkie i gęste; dużo niezależnych kresek; brak eksplozji energii; brak drgań w spoczynku; kształt zachowany przy skręcaniu.
 
@@ -477,9 +480,10 @@ Każdy etap ma dwa wiersze sterujące. **Model i moc** to zalecenie w postaci `m
 
 **Zadania**
 
-- [ ] **E6-01 System zachowań** — `src/creature/animation/behavior-manager.js`. Wspólny interfejs zachowania, przełączanie, priorytety. *Gotowe, gdy:* kontrakt K-4 jest zapisany w §3.4. Z audytu E4: falowanie spoczynkowe jest wywoływane na stałe w `rig.update` — wydziel je jako pierwsze zachowanie (`idle`), żeby tryby mogły je wyciszać.
-- [ ] **E6-02 Odkrywca** — autonomiczne zwiedzanie sceny. Z audytu E4: K-3 nie wystawia granic sceny w jednostkach rysunku ani przeliczenia pikseli CSS ↔ jednostek (skalę wpisania kartki zna renderer) — dodaj je tutaj; potrzebuje ich też E6-03.
-- [ ] **E6-03 Podążanie** — stworek idzie za kursorem lub palcem hosta.
+- [ ] **E6-00 Szturchnięcie** — impuls w punkcie sceny, przed zachowaniami: K-3 dostaje przeliczenie pikseli CSS ↔ jednostek rysunku i metodę impulsu, a kliknięcie lub dotknięcie stworka w piaskownicy i u hosta go szturcha. Squash & stretch, odruch mrugania, wzrok za ruchem i limity z etapu 5 widać dopiero w ruchu — tu stroimy ich parametry na oko. *Gotowe, gdy:* zmiana K-3 jest zapisana w §3.4.
+- [ ] **E6-01 System zachowań** — `src/creature/animation/behavior-manager.js`. Wspólny interfejs zachowania, przełączanie, priorytety. *Gotowe, gdy:* kontrakt K-4 jest zapisany w §3.4. Z audytu E4: falowanie spoczynkowe jest wywoływane na stałe w `rig.update` — wydziel je jako pierwsze zachowanie (`idle`), żeby tryby mogły je wyciszać. Z audytu E5: na stałe wpięte są też oddychanie, kanał grubości ciała i oczy (zerknięcia, mruganie) — zachowanie potrzebuje kontekstu: łańcuch, własny mnożnik grubości, `lookAt`/`lookAhead`, wyciszanie falowania i oddechu; siłę falowania licz z bieżącego kierunku ciała, nie z osi rysunku (po obrocie ciała fala boczna stałaby się podłużna).
+- [ ] **E6-02 Odkrywca** — autonomiczne zwiedzanie sceny. Z audytu E4: K-3 nie wystawia granic sceny w jednostkach rysunku (przeliczenie pikseli CSS ↔ jednostek dodaje E6-00) — dodaj je tutaj; potrzebuje ich też E6-03. Z audytu E5: ruch po scenie to przesuwanie kotwic (`chain.restPose`) — dopisz to do opisu łańcucha i waliduj zapisywane wartości (NaN w kotwicy wraca w każdym kroku fizyki).
+- [ ] **E6-03 Podążanie** — stworek idzie za kursorem lub palcem hosta. Oczy mają już `lookAt(x, y)` w jednostkach rysunku (E5-07) — podłącz do niego kursor.
 - [ ] **E6-04 Impreza** — osobne zachowanie, niezależne od pozostałych.
 - [ ] **E6-05 Panel hosta** — przyciski trybów w `host-ui.js` (D-06).
 - [ ] **E6-06 Stan u gościa i stworek u gościa** — statusy hosta w protokole (ożywiony, aktywny tryb) i zachowanie przy utracie połączenia. Decyzja użytkownika 2026-12-10 (D-02): po `creature` z `alive: true` gość uruchamia własny egzemplarz silnika na swojej migawce — rozstrzygnij, co z kartką gościa po ożywieniu i jak wraca do rysowania. Zdecyduj z użytkownikiem, czy gość ma też prowadzić stworka palcem. Ponowne przyjęcie tego samego gościa nie zmienia stanu sesji hosta (`connected`), więc wysyłka stanu stworka po każdym przyjęciu potrzebuje zdarzenia sesji po każdym `welcome`.
@@ -501,7 +505,7 @@ Każdy etap ma dwa wiersze sterujące. **Model i moc** to zalecenie w postaci `m
 - [ ] **E7-01 Menedżer dźwięku** — `src/audio/audio-manager.js`. Web Audio API; `AudioContext` uruchamiany dopiero po interakcji użytkownika; głośność i wyciszenie. Na starcie potwierdź D-17.
 - [ ] **E7-02 Dźwięk ożywienia** — krótki efekt, najlepiej syntezowany, bez plików do pobrania; odporny na wielokrotne wyzwolenie.
 - [ ] **E7-03 Kontrolki** — głośność i wyciszenie w panelu hosta.
-- [ ] **E7-04 Muzyka i taniec — projekt** — bez kodu: skąd muzyka (zgodnie z D-07), jak taniec synchronizuje się ze schematem i z czasem, co przy opóźnieniach. Rozbij na zadania i dopisz je tutaj.
+- [ ] **E7-04 Muzyka i taniec — projekt** — bez kodu: skąd muzyka (zgodnie z D-07), jak taniec synchronizuje się ze schematem i z czasem, co przy opóźnieniach. Z audytu E5: zegar symulacji (`rig.time()`) staje przy zatrzymaniu i gubi czas przy długich klatkach — fazę taktu bierz z zegara audio jako wejście zachowania. Rozbij na zadania i dopisz je tutaj.
 
 **Testy etapu:** pierwszy dźwięk po interakcji; wyciszenie; brak dźwięku; wielokrotne wyzwolenie efektu; różnice między urządzeniami.
 
@@ -594,8 +598,8 @@ Jedyna pamięć o zakończonych etapach: status i podsumowanie do dwóch zdań (
 | 1. Szkielet aplikacji i interfejs | DONE | Start, widoki hosta i gościa, ostre płótno i stany (atrapa `?demo`) działają; `node --test` 15/15, Edge na komputerze i w emulacji telefonu PASS. Telefon z Androidem: PASS po poprawkach z tego testu („Wstecz” u hosta, układ w poziomie, pas atrapy `?demo`). |
 | 2. Rysowanie lokalne | DONE | Rysowanie palcem, myszą i piórem do modelu K-1: kartka dopasowana do ekranu, wygładzanie, blokada gestów, „Cofnij” i „Wyczyść” z potwierdzeniem. `node --test` 70/70, scenariusz `drawing.json` i test podstawowy PASS; telefon z Androidem PASS (poprawki z audytu — w emulacji). |
 | 3. Połączenie host–gość | DONE | Pokój z kodem, linkiem i QR; rysunek gościa na żywo (pióra, gumka), puls, samo ponowne łączenie, odświeżenie po obu stronach, zamknięcie pokoju; wdrożenie na GitHub Pages, bez TURN (§7.2). `node --test` 222/222, test podstawowy i 5 scenariuszy PASS; telefon i komputer PASS w testach użytkownika. |
-| 4. Pierwsze ożywienie stworka | DONE | OŻYW zamienia rysunek w falującego, mrugającego stworka (oczy z rysunku albo dorysowane): parser → kręgosłup sprężyn → renderer (K-3); u hosta kartka ustępuje stworkowi. `node --test` 263/263, test podstawowy i scenariusze (też E2E) PASS; telefon NOT RUN. |
-| 5. Jakość fizyki i deformacji | TODO | |
+| 4. Pierwsze ożywienie stworka | DONE | OŻYW zamienia rysunek w falującego, mrugającego stworka (oczy z rysunku albo dorysowane): parser → kręgosłup sprężyn → renderer (K-3); u hosta kartka ustępuje stworkowi. `node --test` 263/263, test podstawowy i scenariusze (też E2E) PASS; telefon PASS w lokalnym Wi-Fi. |
+| 5. Jakość fizyki i deformacji | DONE | Ruch jak u żywego stworka: gładka deformacja, masy z tuszu, twarde limity geometrii (zgięcie wg obwodu), squash & stretch, oddech, oczy ze źrenicami, powiekami i wzrokiem. `node --test` 353/353, testy etapu 64/64, test podstawowy i 7 scenariuszy PASS; telefon PASS w lokalnym Wi-Fi. |
 | 6. Zachowania sterowane przez hosta | TODO | |
 | 7. Dźwięk i muzyka | TODO | |
 | 8. Optymalizacja i publikacja | TODO | |
@@ -609,6 +613,9 @@ Tylko problemy otwarte. Rozwiązany problem usuwa się z tabeli.
 | Problem | Priorytet | Jak odtworzyć |
 |---|---|---|
 | Bez przekaźnika TURN (E3-08, D-07) sieć, która nie przepuści połączenia bezpośredniego — np. NAT symetryczny po obu stronach albo firewall blokujący UDP (sieci firmowe, część publicznych Wi-Fi) — nie połączy się: gość widzi „Sieć blokuje połączenie”. Działa: jedno Wi-Fi oraz telefon na danych komórkowych z komputerem w domowym Wi-Fi (próby użytkownika); innych sieci nie mierzono | średnia | gość w sieci blokującej UDP (np. firmowej), host w innej sieci |
+| Rysunek niewydłużony zawsze dostaje oś pionową z głową u góry — także zwierzę z boku o bardzo długich nogach: faluje wtedy jak stworek stojący (oczy zostają poprawne) | niska | czworonóg z boku z nogami dłuższymi niż ok. 240 j. (wydłużoność tuszu poniżej 1,25); rysunek `czworonog` w `tools/creature-stage-tests.mjs` |
+| Samotny mały ślad na rysunku bez oczu jest brany za oko: plamka po gumce mruga, a u stworka poziomego wskazuje głowę (geometria nie odróżni jej od celowego pojedynczego oka) | niska | stworek poziomy bez oczu, jedna kropka przy ogonie |
+| Duże puste kółka (ponad 18% przekątnej rysunku, bez źrenic) nie są rozpoznawane jako oczy — stworek dostaje dorysowane | niska | dwa duże kółka zamiast oczu, bez kropek w środku |
 | Po osiągnięciu limitu rysunku (1000 kresek albo 20 000 punktów) kartka po cichu przestaje przyjmować kreski, bez komunikatu | niska | zamalowywać dużą powierzchnię: limit punktów to ok. 40 000 px kreski przy odstępie punktów 2 px |
 
 ### 7.3 Ryzyka
@@ -634,6 +641,9 @@ Nowy pomysł trafia tutaj jednym wierszem, a nie do kodu. Do realizacji przechod
 - Oznaczanie przez gościa, która kreska jest tułowiem, kończyną lub okiem (pole `role` w K-1 już to przewiduje).
 - Kolory pędzla (grubość — E3-09).
 - Prowadzenie stworka palcem gościa (decyzja w E6-06).
+- Pęcznienie kreski przy oddechu: stworek narysowany jedną kreską wzdłuż osi nie oddycha widocznie, bo oddech skaluje odsunięcie tuszu od osi (E5-06).
+- Własna bezwładność kończyn: kreski daleko od osi (nogi, ręce, uszy) spóźniają się i dobijają za ciałem, zamiast ruszać się sztywno z kręgosłupem.
+- Kierunek osi i głowa wskazywane przez wybrane oczy także w rysunku niewydłużonym (dziś taki rysunek zawsze stoi pionowo — §7.2).
 
 ## 8. Mechanizm sesji
 

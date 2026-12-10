@@ -127,18 +127,17 @@ test('przypięcia odtwarzają każdy punkt rysunku co do ułamka jednostki', () 
   }
 });
 
-test('kropka: oś o minimalnej długości, przypięcie w środku, kandydat na oko', () => {
+test('kropka: oś o minimalnej długości, przypięcie w środku; sama kropka nie jest własnym okiem', () => {
   const dot = parseDrawing(snapshotOf({ points: [500, 500], lineWidth: 12 }));
   const minLength = CREATURE_CONFIG.parser.minSpineLength;
   assertClose(dot.axis.length, minLength, 1e-9, 'minimalna oś');
   assertClose(dot.axis.headY, 500 - minLength / 2, 1e-9, 'oś wyśrodkowana na kropce');
   assertClose(dot.strokes[0].pins[0], 0.5, 1e-9, 's kropki');
   assertClose(dot.strokes[0].pins[1], 0, 1e-9, 'd kropki');
-  assert.equal(dot.eyes.length, 1);
-  assertClose(dot.eyes[0].radius, 6, 1e-9, 'promień oka-kropki');
+  assert.equal(dot.eyes.length, 0);
 });
 
-test('kandydaci na oczy: kropki przy dużym ciele tak, samo ciało nie, rola „eye” wymusza', () => {
+test('oczy z rysunku: kropki przy dużym ciele tak, samo ciało nie, rola „eye” wymusza', () => {
   const body = { id: 1, points: circle(500, 550, 300, 40) };
   const left = { id: 2, points: [430, 420], lineWidth: 10 };
   const right = { id: 3, points: [570, 420], lineWidth: 10 };
@@ -194,4 +193,212 @@ test('ramka tuszu obejmuje grubość kresek', () => {
   assertClose(inked.bounds.maxX, 710, 1e-9, 'prawy brzeg');
   assertClose(inked.bounds.minY, 390, 1e-9, 'górny brzeg');
   assertClose(inked.bounds.maxY, 410, 1e-9, 'dolny brzeg');
+});
+
+test('masy kręgosłupa idą za tuszem: gęsta głowa cięższa niż cienki ogon (E5-03)', () => {
+  // Dwa gęste koła u góry i jedna cienka kreska w dół: oś pionowa, głowa u góry.
+  const body = parseDrawing(
+    snapshotOf(
+      { points: circle(500, 250, 120, 60) },
+      { points: circle(500, 250, 90, 48) },
+      { points: segment(500, 370, 500, 900, 12) },
+    ),
+  );
+  const masses = body.spineMasses;
+  assert.equal(masses.length, CREATURE_CONFIG.parser.spinePoints);
+  const { massMin, massMax } = CREATURE_CONFIG.spine;
+  let sum = 0;
+  for (const mass of masses) {
+    assert.ok(Number.isFinite(mass) && mass >= massMin && mass <= massMax, `masa ${mass} poza widełkami`);
+    sum += mass;
+  }
+  assert.ok(sum > 0, 'masy nie mogą być zerowe');
+  assert.ok(masses[1] > 2 * masses[5], `węzeł przy głowie ${masses[1]} powinien być wyraźnie cięższy niż przy ogonie ${masses[5]}`);
+});
+
+test('masy kręgosłupa: kropka i kreski zerowej długości nie dają NaN ani zera (E5-03)', () => {
+  const { massMin, massMax } = CREATURE_CONFIG.spine;
+  for (const description of [
+    parseDrawing(snapshotOf({ points: [500, 500] })),
+    parseDrawing(snapshotOf({ points: [400, 400, 400, 400, 400, 400] }, { points: [600, 600, 600, 600] })),
+  ]) {
+    for (const mass of description.spineMasses) {
+      assert.ok(Number.isFinite(mass) && mass >= massMin && mass <= massMax, `masa ${mass} poza widełkami`);
+    }
+  }
+});
+
+// --- Wybór oczu i głowy (E5-07): oczy przed głową, widok z boku, pył po gumce, zalew drobiazgów. ---
+
+/** Elipsa z punktów — tułów widziany z boku. */
+function ellipse(cx, cy, rx, ry, n = 60) {
+  const points = [];
+  for (let i = 0; i < n; i += 1) {
+    const a = (2 * Math.PI * i) / n;
+    points.push(cx + rx * Math.cos(a), cy + ry * Math.sin(a));
+  }
+  return points;
+}
+
+test('widok z boku: dwie kropki nad poziomą osią to oczy, głowa jest przy nich, a przypięcie zgadza się z osią', () => {
+  const body = { points: segment(200, 500, 800, 500, 25) };
+  const side = parseDrawing(snapshotOf(body, { points: [700, 440], lineWidth: 10 }, { points: [750, 445], lineWidth: 10 }));
+  assert.deepEqual(side.eyes.map((eye) => eye.strokeIndex), [1, 2]);
+  assert.ok(side.axis.headX > 700, `głowa przy oczach: x = ${side.axis.headX}`);
+  for (const eye of side.eyes) {
+    const point = rebuild(side.axis, eye.s, eye.d);
+    assertClose(point.x, eye.x, 1e-6, 'oko odtworzone z przypięcia: x');
+    assertClose(point.y, eye.y, 1e-6, 'oko odtworzone z przypięcia: y');
+  }
+});
+
+test('pozioma oś: dwie kreseczki nad osią (kawałki po gumce) nie są oczami, głowa zostaje z lewej', () => {
+  const body = { points: segment(200, 500, 800, 500, 25) };
+  const dusty = parseDrawing(
+    snapshotOf(body, { points: segment(690, 400, 715, 406, 3) }, { points: segment(740, 402, 765, 408, 3) }),
+  );
+  assert.equal(dusty.eyes.length, 0);
+  assert.ok(dusty.axis.headX < 300, `głowa domyślnie z lewej: x = ${dusty.axis.headX}`);
+});
+
+test('samotna kreseczka nie jest okiem — w odróżnieniu od samotnej kropki', () => {
+  const body = { points: segment(200, 500, 800, 500, 25) };
+  const dash = parseDrawing(snapshotOf(body, { points: segment(700, 440, 730, 446, 3) }));
+  assert.equal(dash.eyes.length, 0);
+  assert.ok(dash.axis.headX < 300, `kreseczka nie przenosi głowy: x = ${dash.axis.headX}`);
+});
+
+test('pionowa oś: dwie kropki z boku ciała to pył, ale wewnątrz narysowanej głowy — oczy', () => {
+  const body = { points: segment(500, 200, 500, 800, 25) };
+  const left = { points: [380, 290], lineWidth: 10 };
+  const right = { points: [420, 290], lineWidth: 10 };
+  const loose = parseDrawing(snapshotOf(body, left, right));
+  assert.equal(loose.eyes.length, 0, 'bez głowy wokół to dwie plamki z jednej strony osi');
+  const head = { points: circle(400, 300, 90, 40) };
+  const framed = parseDrawing(snapshotOf(body, head, left, right));
+  assert.deepEqual(framed.eyes.map((eye) => eye.strokeIndex), [2, 3]);
+});
+
+test('pył przy ogonie nie przeciąga głowy: oczy w głowie wygrywają z plamkami obok tuszu', () => {
+  const creature = parseDrawing(
+    snapshotOf(
+      { points: ellipse(550, 480, 250, 140) }, // tułów
+      { points: circle(250, 400, 90, 40) }, // głowa z lewej
+      { points: [230, 380], lineWidth: 12 },
+      { points: [275, 378], lineWidth: 12 },
+      { points: [860, 330], lineWidth: 6 }, // dwie plamki po gumce nad ogonem
+      { points: [885, 335], lineWidth: 6 },
+    ),
+  );
+  assert.deepEqual(creature.eyes.map((eye) => eye.strokeIndex), [2, 3]);
+  assert.ok(creature.axis.headX < 300, `głowa przy oczach, nie przy pyle: x = ${creature.axis.headX}`);
+});
+
+test('zalew drobiazgów: rysunek z samych krótkich kresek nie ma oczu z rysunku', () => {
+  const pieces = [];
+  for (let i = 0; i < 30; i += 1) {
+    const x = 200 + ((i * 97) % 600);
+    const y = 200 + ((i * 61) % 600);
+    pieces.push({ points: segment(x, y, x + 24, y + 18, 3) });
+  }
+  const scribble = parseDrawing(snapshotOf(...pieces));
+  assert.equal(scribble.eyes.length, 0);
+});
+
+test('stworek pionowy: para w dolnej części ciała to nie oczy, a głowa zostaje u góry', () => {
+  const body = { points: segment(500, 200, 500, 800, 25) };
+  const low = parseDrawing(snapshotOf(body, { points: [470, 720], lineWidth: 10 }, { points: [530, 720], lineWidth: 10 }));
+  assert.equal(low.eyes.length, 0);
+  assertClose(low.axis.headY, 200, 1e-6, 'głowa u góry');
+});
+
+// --- Ustalenia audytu etapu 5: oko z częściami, mała głowa, cętki. ---
+
+test('oko jako kółko ze źrenicą: okiem jest kółko, a kropka w środku jego źrenicą — w obu kolejnościach rysowania', () => {
+  const body = { points: ellipse(500, 650, 260, 330, 120) };
+  const ringLeft = { points: circle(410, 480, 30, 24) };
+  const ringRight = { points: circle(590, 480, 30, 24) };
+  const dotLeft = { points: [410, 480] };
+  const dotRight = { points: [590, 480] };
+  // Najpierw kółka, potem źrenice.
+  const ringsFirst = parseDrawing(snapshotOf(body, ringLeft, ringRight, dotLeft, dotRight));
+  assert.deepEqual(ringsFirst.eyes.map((eye) => eye.strokeIndex), [1, 2]);
+  assert.deepEqual(ringsFirst.eyes.map((eye) => eye.pupils), [[3], [4]]);
+  // Najpierw kropki, potem kółka wokół nich: okiem i tak zostaje kółko.
+  const dotsFirst = parseDrawing(snapshotOf(body, dotLeft, dotRight, ringLeft, ringRight));
+  assert.deepEqual(dotsFirst.eyes.map((eye) => eye.strokeIndex), [3, 4]);
+  assert.deepEqual(dotsFirst.eyes.map((eye) => eye.pupils), [[1], [2]]);
+  for (const eye of [...ringsFirst.eyes, ...dotsFirst.eyes]) {
+    assertClose(eye.inner, 24, 1e-6, 'wnętrze oka: promień kółka minus pół kreski');
+    assertClose(eye.pupilRadius, 6, 1e-9, 'promień źrenicy-kropki');
+  }
+});
+
+test('oko bez części ma pustą listę źrenic', () => {
+  const plain = parseDrawing(snapshotOf({ points: circle(500, 550, 300, 40) }, { points: [430, 420] }, { points: [570, 420] }));
+  assert.deepEqual(plain.eyes.map((eye) => eye.pupils), [[], []]);
+});
+
+test('mała głowa wokół obu oczu nie jest okiem i nie odbiera rysunkowi oczu', () => {
+  // Patyczak z małą głową: kółko głowy jest „małym śladem”, ale leżą w nim dwa oczy.
+  const figure = parseDrawing(
+    snapshotOf(
+      { points: segment(500, 250, 500, 1000, 30) },
+      { points: circle(500, 200, 50, 30) },
+      { points: [480, 190] },
+      { points: [520, 190] },
+    ),
+  );
+  assert.deepEqual(figure.eyes.map((eye) => eye.strokeIndex), [2, 3]);
+  assert.deepEqual(figure.eyes.map((eye) => eye.pupils), [[], []]);
+});
+
+test('tułów i dwadzieścia cętek: za dużo drobiazgów, oczu z rysunku nie zgadujemy', () => {
+  const dots = [];
+  for (let i = 0; i < 20; i += 1) dots.push({ points: [360 + ((i * 53) % 280), 420 + ((i * 97) % 420)] });
+  const spotted = parseDrawing(snapshotOf({ points: ellipse(500, 650, 220, 300, 120) }, ...dots));
+  assert.equal(spotted.eyes.length, 0);
+  // Kilka cętek obok pary oczu nie przeszkadza: limit dotyczy dziesiątek drobiazgów.
+  const few = parseDrawing(
+    snapshotOf({ points: ellipse(500, 650, 220, 300, 120) }, { points: [450, 480] }, { points: [550, 480] }, ...dots.slice(0, 5)),
+  );
+  assert.equal(few.eyes.length, 2);
+});
+
+test('duże kółka-oczy na chudym stworku to nie zalew drobiazgów, a kilka samych kreseczek — tak', () => {
+  // Robak z wielkimi oczami: kółka niosą ponad jedną trzecią tuszu, a mimo to są oczami.
+  const worm = parseDrawing(
+    snapshotOf({ points: segment(500, 200, 500, 800, 25) }, { points: circle(440, 300, 30, 24) }, { points: circle(560, 300, 30, 24) }),
+  );
+  assert.deepEqual(worm.eyes.map((eye) => eye.strokeIndex), [1, 2]);
+  // Rysunek z sześciu krótkich kresek, bez ciała: nie ma z czego zgadywać oczu.
+  const pieces = [];
+  for (let i = 0; i < 6; i += 1) pieces.push({ points: segment(300 + i * 70, 300 + (i % 2) * 40, 330 + i * 70, 320 + (i % 2) * 40, 3) });
+  assert.equal(parseDrawing(snapshotOf(...pieces)).eyes.length, 0);
+});
+
+test('duże oczy ze źrenicami: kółka za duże na „mały ślad” i tak są oczami, gdy każda kropka ma własne', () => {
+  // Robak z wielkimi oczami: kółka mają ponad 18% przekątnej rysunku, więc same kandydatami nie są.
+  const worm = parseDrawing(
+    snapshotOf(
+      { points: segment(500, 330, 500, 900, 25) },
+      { points: [...circle(400, 220, 75, 36), 475, 220] }, // domknięte kółko
+      { points: [...circle(600, 220, 75, 36), 675, 220] },
+      { points: [400, 220] },
+      { points: [600, 220] },
+    ),
+  );
+  assert.deepEqual(worm.eyes.map((eye) => eye.strokeIndex), [1, 2]);
+  assert.deepEqual(worm.eyes.map((eye) => eye.pupils), [[3], [4]]);
+  assertClose(worm.eyes[0].inner, 69, 1e-6, 'wnętrze dużego oka');
+});
+
+test('jedno oko w małej głowie: okiem jest kropka, nie kółko głowy, i to ono wskazuje głowę', () => {
+  // Ptak z boku: tułów w poziomie, mała głowa-kółko z prawej, w niej jedno oko.
+  const bird = parseDrawing(
+    snapshotOf({ points: segment(200, 500, 760, 500, 25) }, { points: [...circle(800, 470, 45, 30), 845, 470] }, { points: [810, 460] }),
+  );
+  assert.deepEqual(bird.eyes.map((eye) => eye.strokeIndex), [2]);
+  assert.deepEqual(bird.eyes[0].pupils, []);
+  assert.ok(bird.axis.headX > 700, `głowa przy oku: x = ${bird.axis.headX}`);
 });

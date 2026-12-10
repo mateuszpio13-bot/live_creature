@@ -1,8 +1,10 @@
 // Elastyczny łańcuch sprężyn (E4-03): bezwładność, sprężystość i tłumienie kręgosłupa stworka (D-13).
 // Dwa rodzaje sprężyn: strukturalne między sąsiednimi węzłami (trzymają długość ciała) i kotwiczące
 // każdy węzeł do pozy spoczynkowej (pamięć kształtu — bez niej falujący rysunek powoli by się
-// rozjeżdżał). Całkowanie półniejawnym Eulerem stałym krokiem (§4.4); tłumienie mnożnikiem
-// 1/(1+c·dt), który jest stabilny przy każdym kroku, oraz limit prędkości jako bezpiecznik.
+// rozjeżdżał). Węzły mogą mieć różne masy (E5-03): sprężyny liczą przyspieszenie a = F/m, a tłumienie
+// działa jak siła oporu (c·v/m) — ciężki tułów reaguje ospale i długo sunie, lekki ogon śmiga.
+// Całkowanie półniejawnym Eulerem stałym krokiem (§4.4); tłumienie mnożnikiem 1/(1+(c/m)·dt),
+// który jest stabilny przy każdym kroku i każdej masie, oraz limit prędkości jako bezpiecznik.
 // Czysta logika na płaskich tablicach, bez alokacji w kroku (§4.4) i bez DOM (D-16).
 // Wartości parametrów są w creature-config.js (§4.5) — ten moduł dostaje je w opcjach.
 
@@ -13,10 +15,12 @@
  *   anchorStiffness: number,
  *   damping: number,
  *   maxSpeed: number,
+ *   masses?: ReadonlyArray<number>,
  * }} options
  *   rest — płaska lista [x0, y0, …] pozy spoczynkowej (co najmniej dwa węzły);
- *   sztywności w 1/s² (przyspieszenie na jednostkę odchylenia), tłumienie w 1/s,
- *   maxSpeed w jednostkach rysunku na sekundę.
+ *   sztywności w 1/s² (przyspieszenie na jednostkę odchylenia przy masie 1), tłumienie w 1/s,
+ *   maxSpeed w jednostkach rysunku na sekundę; masses — masa każdego węzła (> 0, domyślnie 1;
+ *   dostarcza parser, E5-03).
  * @returns {{
  *   count: number,
  *   positions: Float64Array,
@@ -25,13 +29,16 @@
  *   step: (dt: number) => void,
  * }} positions i velocities wolno czytać i pisać (zaburzenia, zachowania, testy).
  */
-export function createSpringChain({ rest, structuralStiffness, anchorStiffness, damping, maxSpeed }) {
+export function createSpringChain({ rest, structuralStiffness, anchorStiffness, damping, maxSpeed, masses }) {
   const count = rest.length / 2;
   const restPose = Float64Array.from(rest);
   const positions = Float64Array.from(rest);
   const velocities = new Float64Array(rest.length);
   // Siły zbierane do tablicy wielokrotnego użytku — zero alokacji w kroku (§4.4).
   const forces = new Float64Array(rest.length);
+  // Odwrotności mas raz, na starcie: krok mnoży zamiast dzielić (E5-03).
+  const invMass = new Float64Array(count).fill(1);
+  if (masses) for (let i = 0; i < count; i += 1) invMass[i] = 1 / masses[i];
   // Długości spoczynkowe odcinków — cel sprężyn strukturalnych.
   const segmentLengths = new Float64Array(count - 1);
   for (let i = 0; i < count - 1; i += 1) {
@@ -63,11 +70,12 @@ export function createSpringChain({ rest, structuralStiffness, anchorStiffness, 
       forces[2 * i + 2] -= fx;
       forces[2 * i + 3] -= fy;
     }
-    // Półniejawny Euler: najpierw prędkość (z tłumieniem i limitem), potem położenie.
-    const damp = 1 / (1 + damping * dt);
+    // Półniejawny Euler: najpierw prędkość (siła/masa, tłumienie i limit), potem położenie.
     for (let i = 0; i < count; i += 1) {
-      let vx = (velocities[2 * i] + forces[2 * i] * dt) * damp;
-      let vy = (velocities[2 * i + 1] + forces[2 * i + 1] * dt) * damp;
+      const inv = invMass[i];
+      const damp = 1 / (1 + damping * inv * dt);
+      let vx = (velocities[2 * i] + forces[2 * i] * inv * dt) * damp;
+      let vy = (velocities[2 * i + 1] + forces[2 * i + 1] * inv * dt) * damp;
       const speed = Math.hypot(vx, vy);
       if (speed > maxSpeed) {
         vx *= maxSpeed / speed;
