@@ -1,13 +1,15 @@
-// Wersje plików strony w ich adresach (polityka cache, E7-02). GitHub Pages podaje każdy plik
-// z `Cache-Control: max-age=600` i nie pozwala tego zmienić, więc po wdrożeniu przeglądarka mogłaby jeszcze do 10 min
-// brać z pamięci stare moduły — także wymieszane z nowymi, bo pliki pobrane w różnych chwilach wygasają w różnych
-// chwilach. Dlatego index.html prowadzi każdy moduł przez mapę importów do adresu z wersją (`?v=` i skrót
-// zawartości), a style mają wersję wprost w <link>. Zmieniony plik dostaje nowy adres, którego przeglądarka nie ma
-// w pamięci, a niezmienione zostają w pamięci. Sam index.html nadal może być stary do 10 min — wtedy cała aplikacja
-// jest w starej wersji, bez mieszania, a zwykłe odświeżenie (przeglądarka sprawdza wtedy stronę na serwerze) daje nową.
+// Wersja wdrożenia w adresach plików strony (polityka cache, E7-02). GitHub Pages podaje każdy plik
+// z `Cache-Control: max-age=600`, nie pozwala tego zmienić i pomija zapytanie w adresie — pod każdym `?v=` oddaje
+// bieżącą treść pliku. Dlatego index.html prowadzi każdy moduł przez mapę importów do adresu z wersją, a style mają
+// wersję wprost w <link>. Wersja jest jedna dla całego wdrożenia (skrót z treści wszystkich plików strony): każda
+// zmiana daje nowe adresy wszystkim plikom, więc moduły jednej wizyty pobierają się i wygasają w pamięci razem.
+// Osobne wersje plików nie wystarczały (audyt E7): po odświeżeniu przeglądarka sprawdza tylko stronę, więc niezmienione
+// moduły wygasały przed nią, a sprawdzone po kolejnym wdrożeniu dostawały nową treść pod starym adresem — obok starych
+// modułów z pamięci. Ryzyko zostaje dla bibliotek z vendor/ wczytywanych dopiero przy pokoju i plików usuniętych
+// z pamięci przeglądarki; naprawia je odświeżenie strony.
 // Tylko wbudowane moduły Node — projekt nie ma zależności (D-07, D-09).
-// Uruchomienie: node tools/stamp-assets.mjs — wpisuje aktualne wersje do index.html (po każdej zmianie modułu albo
-// stylu); --check — tylko sprawdza, kod 1 przy nieaktualnych (to samo sprawdza `node --test`).
+// Uruchomienie: node tools/stamp-assets.mjs — wpisuje aktualną wersję do index.html (po każdej zmianie modułu albo
+// stylu); --check — tylko sprawdza, kod 1 przy nieaktualnej (to samo sprawdza `node --test`).
 
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -25,12 +27,15 @@ const ASSET_SOURCES = Object.freeze([
   Object.freeze({ dir: 'styles', pattern: /\.css$/ }),
 ]);
 
-// Osiem znaków szesnastkowych skrótu: przypadkowo ta sama wersja dla nowej treści pliku to szansa 1 na 4 mld.
+// Osiem znaków szesnastkowych skrótu: przypadkowo ta sama wersja dla nowej treści to szansa 1 na 4 mld.
 const VERSION_LENGTH = 8;
+const PROBLEMS_SHOWN = 5;
 
 const IMPORT_MAP = /(<script type="importmap">)[\s\S]*?(<\/script>)/;
 const STYLESHEET = /(<link rel="stylesheet" href=")([^"?]+)(?:\?v=[0-9a-f]*)?(">)/g;
 const MAPPED_FILE = /"\.\/([^"?]+)\?v=[0-9a-f]*"/g;
+// Odnośnik do stylu albo skryptu, któremu narzędzie wersji nie wpisze (inny zapis <link>, <script src>).
+const UNVERSIONED_LINK = /\b(?:href|src)="([^"?]+\.(?:css|m?js))"/g;
 
 /**
  * Wersja treści pliku: początek skrótu SHA-256, z końcami wierszy sprowadzonymi do LF — ta sama treść daje
@@ -44,8 +49,19 @@ export function assetVersion(content) {
 }
 
 /**
- * Wersje plików strony: ścieżka względem folderu projektu (z „/”) → wersja, alfabetycznie — mapa w index.html
- * zmienia się wtedy tylko w wierszach zmienionych plików.
+ * Wersja wdrożenia: skrót ze ścieżek i wersji treści wszystkich plików strony — zmiana, dodanie albo usunięcie
+ * dowolnego pliku daje nową wersję; kolejność w mapie nie ma znaczenia.
+ * @param {Map<string, string>} fileVersions ścieżka → wersja treści (assetVersion)
+ * @returns {string}
+ */
+export function releaseVersion(fileVersions) {
+  const lines = [...fileVersions].map(([path, version]) => `${path} ${version}\n`).sort();
+  return assetVersion(lines.join(''));
+}
+
+/**
+ * Wersje plików strony: ścieżka względem folderu projektu (z „/”) → wersja wdrożenia, wspólna dla wszystkich
+ * plików (releaseVersion); ścieżki alfabetycznie, więc mapa w index.html ma stały układ.
  * @param {string} [root] folder projektu
  * @returns {Map<string, string>}
  */
@@ -59,7 +75,8 @@ export function assetVersions(root = PROJECT_ROOT) {
     }
   }
   paths.sort();
-  return new Map(paths.map((path) => [path, assetVersion(readFileSync(join(root, path)))]));
+  const release = releaseVersion(new Map(paths.map((path) => [path, assetVersion(readFileSync(join(root, path)))])));
+  return new Map(paths.map((path) => [path, release]));
 }
 
 /**
@@ -96,8 +113,11 @@ export function stampIndexHtml(html, versions) {
  * @returns {string[]} opisy rozbieżności do komunikatu
  */
 export function staleAssets(html, versions) {
-  if (stampIndexHtml(html, versions) === html) return [];
-  const problems = [];
+  const stamped = stampIndexHtml(html, versions);
+  const problems = [...stamped.matchAll(UNVERSIONED_LINK)].map(
+    ([, path]) => `${path}: odnośnik bez wersji — styl wpisz jako <link rel="stylesheet" href="…">, moduł wczytuj przez import()`,
+  );
+  if (stamped === html) return problems;
   for (const [path, version] of versions) {
     const css = path.endsWith('.css');
     if (css && !html.includes(`href="${path}`)) continue; // styl, którego strona nie wczytuje
@@ -115,20 +135,19 @@ function main(argv) {
   const indexPath = join(PROJECT_ROOT, INDEX_FILE);
   const html = readFileSync(indexPath, 'utf8');
   const versions = assetVersions();
-  const problems = staleAssets(html, versions);
+  const release = versions.values().next().value;
+  const check = argv.includes('--check');
+  const stamped = check ? html : stampIndexHtml(html, versions);
+  if (stamped !== html) writeFileSync(indexPath, stamped);
+  const problems = staleAssets(stamped, versions);
   if (problems.length === 0) {
-    console.log(`${INDEX_FILE}: wersje aktualne (${versions.size} plików).`);
+    console.log(`${INDEX_FILE}: wersja ${release} ${stamped === html ? 'aktualna' : 'wpisana'} (${versions.size} plików).`);
     return 0;
   }
-  if (argv.includes('--check')) {
-    console.error(`${INDEX_FILE}: nieaktualne wersje — uruchom: node tools/stamp-assets.mjs`);
-    for (const problem of problems) console.error(`  ${problem}`);
-    return 1;
-  }
-  writeFileSync(indexPath, stampIndexHtml(html, versions));
-  console.log(`${INDEX_FILE}: wpisane wersje (${versions.size} plików); zmienione:`);
-  for (const problem of problems) console.log(`  ${problem}`);
-  return 0;
+  console.error(check ? `${INDEX_FILE}: nieaktualne wersje — uruchom: node tools/stamp-assets.mjs` : `${INDEX_FILE}: zostały problemy:`);
+  for (const problem of problems.slice(0, PROBLEMS_SHOWN)) console.error(`  ${problem}`);
+  if (problems.length > PROBLEMS_SHOWN) console.error(`  … i ${problems.length - PROBLEMS_SHOWN} więcej`);
+  return 1;
 }
 
 // Bez efektów ubocznych przy imporcie (§4.1): test jednostkowy importuje funkcje, a zapis robi tylko uruchomienie

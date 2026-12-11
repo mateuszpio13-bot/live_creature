@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { assetVersion, assetVersions, staleAssets, stampIndexHtml } from '../../tools/stamp-assets.mjs';
+import { assetVersion, assetVersions, releaseVersion, staleAssets, stampIndexHtml } from '../../tools/stamp-assets.mjs';
 
 const INDEX_HTML = new URL('../../index.html', import.meta.url);
 const MAP_TAG = '<script type="importmap">';
@@ -23,7 +23,8 @@ const VERSIONS = new Map([
 ]);
 
 test('index.html ma aktualne wersje plików (po zmianie modułu lub stylu: node tools/stamp-assets.mjs)', () => {
-  assert.deepEqual(staleAssets(readFileSync(INDEX_HTML, 'utf8'), assetVersions()), []);
+  const problems = staleAssets(readFileSync(INDEX_HTML, 'utf8'), assetVersions());
+  assert.equal(problems.length, 0, `${problems.length} rozbieżności, np.: ${problems.slice(0, 3).join('; ')}`);
 });
 
 test('mapa importów w index.html stoi przed skryptem modułu i prowadzi aplikację oraz biblioteki', () => {
@@ -35,6 +36,22 @@ test('mapa importów w index.html stoi przed skryptem modułu i prowadzi aplikac
     assert.ok(imports[`./${path}`].startsWith(`./${path}?v=`), path);
     assert.match(imports[`./${path}`], /\?v=[0-9a-f]{8}$/);
   }
+  // Jedna wersja wdrożenia w całej stronie: moduły i style zmieniają adres razem.
+  assert.equal(new Set(html.match(/\?v=[0-9a-f]{8}/g)).size, 1);
+});
+
+test('wersja wdrożenia zmienia się z każdym plikiem, bez względu na kolejność w mapie', () => {
+  const files = new Map([
+    ['src/a.js', '11111111'],
+    ['styles/b.css', '22222222'],
+  ]);
+  const release = releaseVersion(files);
+  assert.match(release, /^[0-9a-f]{8}$/);
+  assert.equal(releaseVersion(new Map([...files].reverse())), release);
+  assert.notEqual(releaseVersion(new Map(files).set('src/a.js', '11111112')), release);
+  assert.notEqual(releaseVersion(new Map(files).set('src/c.js', '33333333')), release);
+  assert.notEqual(releaseVersion(new Map([['src/a.js', '11111111']])), release);
+  assert.notEqual(releaseVersion(new Map([['src/a2.js', '11111111'], ['styles/b.css', '22222222']])), release);
 });
 
 test('wersja to 8 znaków skrótu treści, niezależna od końców wierszy', () => {
@@ -44,10 +61,11 @@ test('wersja to 8 znaków skrótu treści, niezależna od końców wierszy', () 
   assert.notEqual(assetVersion('a\nb\n'), assetVersion('a\nc\n'));
 });
 
-test('wersje obejmują moduły, biblioteki i style — bez licencji, w stałej kolejności', () => {
+test('wersje obejmują moduły, biblioteki i style — bez licencji, w stałej kolejności, jedna dla wszystkich', () => {
   const versions = assetVersions();
   const paths = [...versions.keys()];
   assert.deepEqual(paths, [...paths].sort());
+  assert.equal(new Set(versions.values()).size, 1);
   for (const path of ['src/app.js', 'vendor/peerjs/peerjs.min.js', 'vendor/qrcode-generator/qrcode.mjs', 'styles/base.css']) {
     assert.ok(versions.has(path), path);
   }
@@ -98,6 +116,18 @@ test('staleAssets nazywa nieaktualne, brakujące i zbędne pliki', () => {
     'src/new.js: brak aktualnej wersji cccccccc',
     'vendor/lib/lib.mjs: jest w mapie importów, a takiego pliku nie ma',
   ]);
+});
+
+test('staleAssets zgłasza styl i skrypt, którym narzędzie nie wpisze wersji', () => {
+  const stamped = stampIndexHtml(PAGE, VERSIONS);
+  const page = stamped.replace(
+    '</head>',
+    '  <link href="styles/base.css" rel="stylesheet">\n  <script type="module" src="./src/app.js"></script>\n</head>',
+  );
+  assert.deepEqual(
+    staleAssets(page, VERSIONS).map((problem) => problem.split(':')[0]),
+    ['styles/base.css', './src/app.js'],
+  );
 });
 
 test('stampIndexHtml odrzuca stronę bez mapy importów i styl spoza plików strony', () => {
