@@ -131,7 +131,7 @@ Statusy: **POTWIERDZONA** — wybór użytkownika. **ZAŁOŻENIE** — przyjęte
 | ID | Decyzja | Status | Rewizja | Konsekwencje |
 |---|---|---|---|---|
 | D-01 | Jeden gość na pokój | POTWIERDZONA 2026-12-09 | — | Jedno połączenie; wiadomości niosą `guestId`, żeby późniejsze rozszerzenie nie wymagało zmiany protokołu; drugi gość dostaje czytelną odmowę. |
-| D-02 | Stworek ożywa u hosta i u gościa, a gość widzi to samo co host: stworka liczy silnik hosta, a gość pokazuje jego lustro — pozę z hosta na tej samej migawce, w kadrze pola hosta (zmiany z 2026-12-10: pierwotnie renderował tylko host, potem każda strona miała liczyć własny ruch) | POTWIERDZONA 2026-12-10 | — | Silnik nie zna sieci (K-3): host oddaje pozę (węzły kręgosłupa, grubość, oczy), app.js wysyła ją kilkanaście razy na sekundę (K-2), a egzemplarz silnika u gościa ją rysuje bez własnej fizyki — miejsce, szturchnięcia, marsz i mrugnięcia jak u hosta, z opóźnieniem ok. 0,1–0,2 s. Host wysyła też swój szkielet, więc obie strony budują tego samego stworka. Zerwanie: lustro zamiera do ponownego połączenia. Realizacja: E6-06. D-17 (dźwięk tylko u hosta) bez zmian do rewizji E8-01. |
+| D-02 | Stworek ożywa u hosta i u gościa, a gość widzi to samo co host: stworka liczy silnik hosta, a gość pokazuje jego lustro — pozę z hosta na tej samej migawce, w kadrze pola hosta (zmiany z 2026-12-10: pierwotnie renderował tylko host, potem każda strona miała liczyć własny ruch) | POTWIERDZONA 2026-12-10 | — | Silnik nie zna sieci (K-3): host oddaje pozę (węzły kręgosłupa, grubość, oczy), sesja stworka (`network/creature-session.js`) wysyła ją kilkanaście razy na sekundę (K-2), a egzemplarz silnika u gościa ją rysuje bez własnej fizyki — miejsce, szturchnięcia, marsz i mrugnięcia jak u hosta, z opóźnieniem ok. 0,1–0,2 s. Host wysyła też swój szkielet, więc obie strony budują tego samego stworka. Zerwanie: lustro zamiera do ponownego połączenia. Realizacja: E6-06. D-17 (dźwięk tylko u hosta) bez zmian do rewizji E8-01. |
 | D-03 | Gość rysuje dowolne kreski | POTWIERDZONA 2026-12-09 | — | Rolę kresek zgaduje heurystyka; kreska ma opcjonalne pole `role` na przyszły tryb oznaczania. |
 | D-04 | Start od zera | POTWIERDZONA 2026-12-09 | — | Nie ma wcześniejszego kodu do analizy ani do zachowania. |
 | D-05 | Sesja tymczasowa | POTWIERDZONA 2026-12-09 | — | Bez backendu; zapis tylko w pamięci karty (sessionStorage), która znika razem z kartą — gość trzyma tam identyfikator i rysunek pokoju, host — kod pokoju, więc odświeżenie niczego nie kasuje (uzupełnienie użytkownika z E3-07). |
@@ -212,6 +212,7 @@ live_creature/
 │   │   ├── room-code.js          # generowanie i walidacja kodu pokoju
 │   │   ├── protocol.js           # format i wersja wiadomości (kontrakt K-2)
 │   │   ├── drawing-receiver.js   # u hosta: zmiany rysunku gościa do modelu, mapa kresek, prośba o migawkę
+│   │   ├── creature-session.js   # stworek przy gościu: stan, pozy, stery i palec gościa (bez DOM, zegar z app.js)
 │   │   └── transport-queue.js    # kolejka, grupowanie, kontrola przepływu
 │   ├── creature/
 │   │   ├── creature.js           # publiczne API silnika (kontrakt K-3)
@@ -271,7 +272,7 @@ live_creature/
 | Moduł | Odpowiada za | Czego nie robi |
 |---|---|---|
 | `app.js` | inicjalizację, łączenie modułów, cykl życia aplikacji | nie zawiera fizyki ani szczegółów protokołu |
-| `network/` | pokoje, połączenia, protokół, kolejki | nie rysuje na płótnie |
+| `network/` | pokoje, połączenia, protokół, kolejki, sesję stworka przy gościu (co i kiedy wysłać) | nie rysuje na płótnie |
 | `drawing/` | pobieranie kresek, model rysunku, rysowanie kartki | nie zna PeerJS |
 | `creature/` | analizę rysunku, szkielet, fizykę, animację, renderowanie stworka | nie zarządza pokojami ani interfejsem |
 | `ui/` | wyświetlanie stanu i obsługę kontrolek | nie zawiera algorytmów fizyki |
@@ -524,7 +525,7 @@ Każdy etap ma dwa wiersze sterujące. **Model i moc** to zalecenie w postaci `m
 
 **Zadania**
 
-- [ ] **E7-00 Logika stworka w sesji bez DOM** — z audytu E6, decyzja użytkownika 2026-12-11: reguły sesji stworka z `app.js` (co i kiedy wysyłać: `creature`, `pose`, `control`; polecenia gościa ze sterami; pompa punktu gościa; stery przy zerwaniu i powitaniu) do modułu bez DOM z wstrzykniętym zegarem i testami `node --test` na atrapie sieci; `app.js` tylko łączy widok i pętlę klatek. Przed E7-01, bo przekaźnik zmieni drogę tych wiadomości. Zachowanie bez zmian — siatką `mirror.json` i `steering.json`; wycofanie: jeden commit.
+- [x] **E7-00 Logika stworka w sesji bez DOM** — z audytu E6, decyzja użytkownika 2026-12-11: reguły sesji stworka z `app.js` (co i kiedy wysyłać: `creature`, `pose`, `control`; polecenia gościa ze sterami; pompa punktu gościa; stery przy zerwaniu i powitaniu) do modułu bez DOM z wstrzykniętym zegarem i testami `node --test` na atrapie sieci; `app.js` tylko łączy widok i pętlę klatek. Przed E7-01, bo przekaźnik zmieni drogę tych wiadomości. Zachowanie bez zmian — siatką `mirror.json` i `steering.json`; wycofanie: jeden commit.
 - [ ] **E7-01 Przekaźnik dla każdej sieci** — decyzja użytkownika 2026-12-10: aplikacja łączy się także tam, gdzie sieć nie przepuszcza połączenia bezpośredniego (dwa telefony na danych komórkowych, sieci firmowe). Rozpoznaj aktualne darmowe drogi (D-07): darmowy próg usługi TURN, własny serwer TURN na darmowej maszynie, przekaźnik wiadomości K-2 przez WebSocket na darmowej platformie — z wymaganiami (konto, karta, hasło jawne w kodzie strony albo krótkotrwałe z funkcji serwerowej, limity) — i wybierz z użytkownikiem (§0.2 p. 10). Przekaźnik tylko wtedy, gdy połączenie bezpośrednie zawiedzie. Z audytu E6: limity usługi licz z ruchem stworka — pozy 15/s przez cały czas stworka przy gościu, punkt palca do 15/s, pełny stan z migawką rysunku przy każdym powitaniu — a przekaźnik wiadomości musi dać przeciwciśnienie (potwierdzenia albo odrzucanie starych `pose` i `point`), bo `bufferedAmount` WebSocketu mierzy tylko odcinek do serwera.
 - [ ] **E7-02 Hosting docelowy** — darmowy hosting z HTTPS (D-07, D-15) i polityka cache dla plików modułów; GitHub Pages zostaje, chyba że droga z E7-01 potrzebuje platformy z funkcjami serwerowymi.
 - [ ] **E7-03 Testy w sieciach** — P3–P5, P12 i P13 z §6.2 na prawdziwych urządzeniach (wykonuje użytkownik, §6.3). Przez przekaźnik sprawdź też płynność lustra i trafianie stuknięć gościa (audyt E6).

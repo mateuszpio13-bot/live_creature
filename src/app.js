@@ -16,6 +16,7 @@ import {
   roomCodeFromInput,
   roomCodeFromSearch,
 } from './network/network.js';
+import { createGuestCreatureSession, createHostCreatureSession } from './network/creature-session.js';
 import { keepDrawing } from './drawing/drawing-storage.js';
 import { createDrawing } from './drawing/strokes.js';
 import { BEHAVIOR_NAMES, createCreature, createCreatureMirror } from './creature/creature.js';
@@ -44,6 +45,19 @@ const DEBUG_KEY = 'live-creature.debug';
 // Kod pokoju hosta w pamięci karty: odświeżona strona hosta odzyskuje ten sam pokój, a gość — który zna tylko
 // ten kod — wraca do niego sam. „Wstecz” (wyjście z widoku hosta) zamyka pokój i zapomina kod.
 const HOST_ROOM_KEY = 'live-creature.hostRoom';
+
+// Zegar strony dla sesji stworka (E7-00): takt póz hosta (setInterval) i klatki pompy punktu gościa
+// (requestAnimationFrame). Sesja stworka nie zna przeglądarki — dostaje go stąd, a w testach atrapę.
+const PAGE_CLOCK = Object.freeze({
+  every(ms, callback) {
+    const id = setInterval(callback, ms);
+    return () => clearInterval(id);
+  },
+  nextFrame(callback) {
+    const id = requestAnimationFrame(callback);
+    return () => cancelAnimationFrame(id);
+  },
+});
 
 /**
  * Uruchamia aplikację w podanym kontenerze.
@@ -123,165 +137,38 @@ export function startApp(root) {
  * i nowa sesja zaczyna od niego. Ponowna próba po błędzie też zaczyna od zapamiętanego kodu; bez niego
  * tworzy pokój z nowym. Rysunek gościa wypełnia sesja, a widok go pokazuje; nowa sesja dostaje ten sam model,
  * bo gość i tak zaczyna od migawki. Stworka widzi też gość (E6-06, D-02): dostaje jego stan i pozy, a gdy host
- * odda mu stery (E6-07, D-21), steruje nim zamiast panelu i kursora hosta.
+ * odda mu stery (E6-07, D-21), steruje nim zamiast panelu i kursora hosta. Reguły stworka przy gościu zna sesja
+ * stworka (creature-session.js); ekran łączy ją z widokiem, zegarem strony i bieżącą sesją sieci.
  * @param {HTMLElement} root
  */
 function openHostScreen(root) {
   const drawing = createDrawing();
-  let creature = null;
-  // Zachowanie stworka (E6-05): nowy stworek startuje w spoczynku (K-3), więc wybrany tryb przechodzi
-  // na każdego kolejnego z OŻYW. Pamiętany jest tryb, w którym stworek naprawdę jest (zdarzenie silnika),
-  // a nie kliknięty — po błędzie trybu panel pokazuje spoczynek i kolejne OŻYW startuje w spoczynku.
-  let behavior = 'idle';
-  // Stworek u gościa (E6-06, D-02; K-2): pełny stan — numer, tryb, migawka i szkielet — po OŻYW i przy
-  // każdym powitaniu, sama zmiana trybu po zdarzeniu silnika, a kilkanaście razy na sekundę poza
-  // z ostatniej klatki. Numer rośnie z każdym OŻYW tej strony: po nowym numerze gość pokazuje stworka
-  // zamiast kartki, a pozy innego stworka odrzuca.
-  let creatureNumber = 0;
-  let creatureDrawing = null; // migawka, z której powstał stworek — lustro gościa rysuje tę samą
-  let creatureSkeleton = null;
-  let sentPoseTime = null; // czas ostatniej wysłanej pozy: stojący stworek oddaje wciąż tę samą
-  // Stery (E6-07, D-21): domyślnie steruje host. Oddane gościowi trwają tyle, co jego połączenie —
-  // rozłączenie i każde powitanie (nowy gość, odświeżenie, powrót po zerwaniu) oddają je hostowi, a gość
-  // po powitaniu sam zaczyna bez nich (K-2). Przy sterach u gościa do stworka dochodzą tylko jego
-  // polecenia: panel i kursor hosta nie sterują. OŻYW zostaje u hosta, a stery przechodzą na nowego stworka.
-  let guestSteers = false;
-  const showBehavior = (name) => {
-    behavior = name;
-    view.setBehavior(name);
-  };
+  // Widok powstaje pierwszy: jego przyciski i pole stworka sięgają po sesję stworka dopiero przy zdarzeniu.
   const view = createHostView(root, {
     drawing,
     behaviors: BEHAVIOR_NAMES,
-    // OŻYW (K-3): silnik dostaje migawkę aktualnego rysunku — gość może rysować dalej, a kolejne
-    // kliknięcie podmienia stworka w całości (create, potem destroy starego), więc szybkie klikanie
-    // jest bezpieczne. Nowy powstaje pierwszy: gdyby silnik odrzucił rysunek, host zachowuje
-    // dotychczasowego stworka zamiast pustej sceny, a błąd trafia do dziennika (§4.1).
+    // OŻYW (K-3): stworek z migawki aktualnego rysunku; pole stworka odsłania się dopiero, gdy stworek
+    // powstał — rysunek, którego silnik nie przyjął, zostawia scenę bez zmian.
     onAnimate: () => {
-      if (drawing.isEmpty) return;
-      const snapshot = drawing.snapshot();
-      let next;
-      try {
-        next = createCreature(snapshot, { container: view.creatureMount });
-      } catch (error) {
-        logger.error('creature', error);
-        return;
-      }
-      creature?.destroy(); // razem ze słuchaczami — stary stworek nie zmieni już panelu
-      creature = next;
-      creatureNumber += 1;
-      creatureDrawing = snapshot;
-      creatureSkeleton = creature.skeleton();
-      sentPoseTime = null;
-      // Tryb przechodzi na nowego stworka, zanim zapisze się słuchacz: gość dostaje go w pełnym stanie
-      // niżej, a nie osobną zmianą trybu przed stanem stworka, którego jeszcze nie zna.
-      creature.setBehavior(behavior);
-      creature.subscribe((event) => {
-        if (event.type !== 'behavior') return;
-        showBehavior(event.name);
-        sendCreature(false);
-      });
-      // Tryb, który na tym rysunku nie wszedł, nie daje zdarzenia — panel bierze stan z odczytu.
-      showBehavior(creature.behavior());
-      creature.start();
-      view.setCreatureVisible(true);
-      sendCreature(true);
+      if (!drawing.isEmpty && creatures.animate(drawing.snapshot())) view.setCreatureVisible(true);
     },
-    // Przycisk zachowania (D-06): prośba do silnika — wciśnięty przycisk przełącza dopiero zdarzenie
-    // zmiany (K-3), więc tryb, który nie wszedł, nie zostaje wciśnięty. Przy sterach u gościa — nic.
-    onBehavior: (name) => {
-      if (!guestSteers) creature?.setBehavior(name);
-    },
-    // Stuknięcie w pole stworka (E6-00, K-3): punkt ekranu w jednostkach rysunku i szturchnięcie
-    // w trybie wybranym w widoku (D-20); stuknięcie obok stworka nie trafia w jego sylwetkę
-    // i niczego nie robi — tak samo jak każde stuknięcie hosta przy sterach u gościa.
-    onPoke: (clientX, clientY, mode) => {
-      if (guestSteers) return;
-      const point = creature?.clientToDrawing(clientX, clientY);
-      if (point) creature.poke(point.x, point.y, mode);
-    },
-    // Kursor i palec nad polem stworka (E6-05, D-06): punkt w jednostkach rysunku to wejście 'point'
-    // (K-3) w każdym trybie — podążanie (E6-03) ma go od razu po wybraniu, pozostałe tryby go nie
-    // czytają. Punkt, którego scena nie przeliczy (null), i zejście wskaźnika kasują wejście; nowy
-    // stworek z OŻYW startuje bez wejść i dostaje punkt z następnym ruchem nad polem. Przy sterach
-    // u gościa kursor hosta niczego nie wskazuje ani nie kasuje — punkt należy do gościa.
-    onPoint: (clientX, clientY) => {
-      if (creature && !guestSteers) creature.input('point', creature.clientToDrawing(clientX, clientY));
-    },
-    onPointGone: () => {
-      if (!guestSteers) creature?.input('point', null);
-    },
-    // Przełącznik sterów (E6-07, D-21): oddać można tylko połączonemu gościowi; gość dowiaduje się
-    // o zmianie z wiadomości `control` (K-2), a przełącznik pokazuje stan dopiero z showControl.
-    onControl: (granted) => {
-      if (granted && !guestPresent()) return;
-      if (changeSteering(granted)) sendSafely(() => session.send({ type: 'control', granted }));
-      showControl();
-    },
+    // Panel, pole stworka i przełącznik sterów: co z nich dochodzi do stworka (przy sterach u gościa — nic),
+    // rozstrzyga sesja stworka.
+    onBehavior: (name) => creatures.requestBehavior(name),
+    onPoke: (clientX, clientY, mode) => creatures.poke(clientX, clientY, mode),
+    onPoint: (clientX, clientY) => creatures.point(clientX, clientY),
+    onPointGone: () => creatures.pointGone(),
+    onControl: (granted) => creatures.grantControl(granted),
+  });
+  const creatures = createHostCreatureSession({
+    createCreature: (snapshot) => createCreature(snapshot, { container: view.creatureMount }),
+    clock: PAGE_CLOCK,
+    showBehavior: (name) => view.setBehavior(name),
+    showControl: (control) => view.setControl(control),
   });
   const storage = tabStorage();
   let session = null;
   let unsubscribe = () => {};
-
-  // Wiadomość, której koder nie przyjmie, to błąd programu: ślad w dzienniku (§4.1), a host działa dalej.
-  const sendSafely = (send) => {
-    try {
-      return send();
-    } catch (error) {
-      logger.error('app', error);
-      return false;
-    }
-  };
-  // Stan stworka dla gościa (K-2 `creature`): pełny niesie migawkę i szkielet, zmiana trybu — tylko tryb;
-  // bez stworka — sam brak życia. Bez gościa send niczego nie wysyła.
-  const sendCreature = (full) => {
-    const message = creature
-      ? {
-          type: 'creature',
-          alive: true,
-          number: creatureNumber,
-          behavior,
-          ...(full ? { drawing: creatureDrawing, skeleton: creatureSkeleton } : {}),
-        }
-      : { type: 'creature', alive: false };
-    sendSafely(() => session?.send(message));
-  };
-  // Poza dla lustra gościa (K-2 `pose`) co poseIntervalMs: tylko przy gościu i tylko nowa — stworek, który
-  // nie rysuje klatek (karta hosta w tle), oddaje wciąż tę samą. Przy zatkanym łączu poza przepada
-  // (sendLatest), a następna jest świeższa.
-  const sendPose = () => {
-    if (!creature || session?.state !== 'connected') return;
-    const pose = creature.pose();
-    if (pose.time === sentPoseTime) return;
-    const sent = sendSafely(() => session.sendLatest({ type: 'pose', number: creatureNumber, ...pose }));
-    if (sent) sentPoseTime = pose.time;
-  };
-  const poseTimer = setInterval(sendPose, APP_CONFIG.network.poseIntervalMs);
-
-  // Stery (E6-07): przełącznik czeka na połączonego gościa. Każda zmiana sterów kasuje punkt (wejście
-  // 'point'): nowy sternik podaje swój z następnym ruchem, a punkt poprzedniego nie zostaje celem
-  // podążania — także punkt gościa, który się rozłączył. Zwraca, czy stery się zmieniły.
-  const guestPresent = () => session?.state === 'connected';
-  const showControl = () => view.setControl({ available: guestPresent(), granted: guestSteers });
-  const changeSteering = (granted) => {
-    if (granted === guestSteers) return false;
-    guestSteers = granted;
-    creature?.input('point', null);
-    return true;
-  };
-  // Polecenia gościa ze sterami (K-2): tryb, szturchnięcie i punkt w jednostkach rysunku — to samo, co panel
-  // i pole stworka hosta. Szturchnięcie niesie zasięg trafienia w skali ekranu gościa i chwilę pozy, którą
-  // gość widział (K-3 wersja 6). Polecenia bez sterów, także spóźnione po ich odebraniu, przepadają.
-  const obeyGuest = (message) => {
-    if (!guestSteers || !creature) return;
-    if (message.type === 'behavior-request') {
-      creature.setBehavior(message.name);
-    } else if (message.type === 'poke') {
-      creature.poke(message.x, message.y, message.mode, { reach: message.reach, seenAt: message.seenAt });
-    } else if (message.type === 'point') {
-      creature.input('point', message.x === undefined ? null : { x: message.x, y: message.y });
-    }
-  };
 
   const handlers = {
     retry: () => open(),
@@ -304,26 +191,17 @@ function openHostScreen(root) {
     unsubscribe();
     session?.close();
     session = createHostSession({ drawing, roomCode: readTabItem(storage, HOST_ROOM_KEY) });
-    unsubscribe = session.subscribe((event) => {
-      if (event.type === 'welcome') {
-        // Przyjęty gość zaczyna od zera (nowy, po odświeżeniu, po zerwaniu): bez sterów, z pełnym stanem
-        // stworka, a z najbliższym taktem poza — także taka, którą wysłano już poprzedniemu połączeniu.
-        changeSteering(false);
-        showControl();
-        sentPoseTime = null;
-        sendCreature(true);
-        return;
-      }
-      if (event.type === 'message') {
-        obeyGuest(event.message);
-        return;
-      }
+    // Sesja stworka słucha przed widokiem stanu: stery wracają do hosta, zanim widok pokaże rozłączenie.
+    const detachCreatures = creatures.attach(session);
+    const stopStates = session.subscribe((event) => {
       if (event.type !== 'state') return;
       if (event.roomCode) writeTabItem(storage, HOST_ROOM_KEY, event.roomCode);
-      if (event.state !== 'connected') changeSteering(false); // gość odszedł — stery wracają do hosta
-      showControl();
       showState(event);
     });
+    unsubscribe = () => {
+      stopStates();
+      detachCreatures();
+    };
     session.open();
   }
   open();
@@ -341,11 +219,12 @@ function openHostScreen(root) {
     destroy() {
       window.removeEventListener('online', nudge);
       document.removeEventListener('visibilitychange', onVisibility);
-      clearInterval(poseTimer);
+      // Sesja stworka przed odpięciem sieci: takt póz i stworek (jego pętla animacji, §4.4) kończą się, zanim
+      // zniknie widok, a sesja zamknięta przez własny koniec nie rusza już przełącznika sterów.
+      creatures.destroy();
       unsubscribe();
       session.close();
       removeTabItem(storage, HOST_ROOM_KEY);
-      creature?.destroy(); // zatrzymuje pętlę animacji, zanim zniknie widok (§4.4)
       view.destroy();
     },
   };
@@ -355,7 +234,8 @@ function openHostScreen(root) {
  * Ekran gościa: widok z kartką i połączenie z pokojem. Rysunek żyje dłużej niż pojedyncza sesja — po zerwaniu
  * połączenie samo tworzy nowe (network.js), a kreski zostają (§1.2) i każda nowa sesja wysyła je hostowi.
  * Stworek hosta pokazuje się w miejscu kartki jako lustro (E6-06, D-02), a ze sterami od hosta (E6-07, D-21)
- * gość nim steruje: tryb, szturchnięcie i palec idą do hosta.
+ * gość nim steruje: tryb, szturchnięcie i palec idą do hosta. Lustro, stery i palec prowadzi sesja stworka
+ * (creature-session.js); ekran łączy ją z widokiem, zegarem strony i połączeniem.
  * @param {HTMLElement} root
  * @param {string} roomCode poprawny kod pokoju
  * @param {{ onChangeCode: () => void }} actions
@@ -366,167 +246,27 @@ function openGuestScreen(root, roomCode, { onChangeCode }) {
   // Rysunek tej karty sprzed odświeżenia (D-05) — zanim powstanie widok i połączenie, które wyśle go hostowi.
   const kept = keepDrawing(drawing, { roomCode, storage });
 
-  // Lustro stworka hosta (E6-06, D-02): powstaje z pełnego stanu `creature` (migawka i szkielet hosta),
-  // a pozy dostaje z wiadomości `pose` (K-2). Jego pętla działa tylko, gdy lustro widać i jest połączenie —
-  // po zerwaniu zamiera na ostatniej klatce, a po powitaniu host przysyła stan od nowa.
-  let mirror = null;
-  let mirrorNumber = 0; // numer stworka w lustrze (K-2); 0 — lustra nie ma
-  let mirrorShown = false;
-  let connected = false;
-  const runMirror = () => {
-    if (mirrorShown && connected) mirror?.start();
-    else mirror?.stop();
-  };
-  const dropMirror = () => {
-    mirror?.destroy();
-    mirror = null;
-    mirrorNumber = 0;
-  };
-
-  // Stery od hosta (E6-07, D-21; K-2 `control`). Żyją tyle, co połączenie: każde zerwanie kończy je od razu,
-  // a nowe połączenie zaczyna bez nich (host po powitaniu też steruje sam) — bez wiadomości, która mogłaby
-  // nie dojść. Bez sterów polecenia gościa nigdzie nie idą.
-  let steering = false;
-  // Wiadomość, której koder nie przyjmie, to błąd programu: ślad w dzienniku (§4.1), a gość działa dalej.
-  const sendSafely = (send) => {
-    try {
-      return send() === true;
-    } catch (error) {
-      logger.error('app', error);
-      return false;
-    }
-  };
-  // Palec gościa ze sterami (K-2 `point`, jednostki rysunku z lustra): najwyżej jeden punkt co poseIntervalMs,
-  // tyle, ile póz lustra — chód stworka gęstszego nie potrzebuje, a przez przekaźnik (E7-01) liczy się każda
-  // wiadomość. Wysyłkę sprawdza pętla klatek, a punkt przelicza lustro w chwili wysyłki, przez kadr, który gość
-  // właśnie widzi. Punkt idzie przez sendLatest — przy zatkanym łączu czeka, a nowszy go zastępuje. Zniknięcie
-  // palca idzie zwykłym send, bo nie może przepaść — stworek szedłby za palcem, którego już nie ma. Host kasuje
-  // punkt gościa sam, gdy odbiera stery albo gość się rozłącza.
-  let pointX = 0;
-  let pointY = 0;
-  let pointWaiting = false; // jest punkt do wysłania
-  let pointFrame = 0;
-  let pointSentAt = -Infinity; // czas klatki ostatniej wysyłki (requestAnimationFrame)
-  let pointHeld = false; // host ma od gościa punkt, którego jeszcze nie skasował
-  const sendPoint = (frameTime) => {
-    pointFrame = 0;
-    if (!pointWaiting) return;
-    if (frameTime - pointSentAt < APP_CONFIG.network.poseIntervalMs) {
-      pointFrame = requestAnimationFrame(sendPoint);
-      return;
-    }
-    const point = mirror?.clientToDrawing(pointX, pointY);
-    if (!point) {
-      pointWaiting = false;
-      return;
-    }
-    if (sendSafely(() => connection?.sendLatest({ type: 'point', x: point.x, y: point.y }))) {
-      pointWaiting = false;
-      pointHeld = true;
-      pointSentAt = frameTime;
-    } else if (connected) {
-      pointFrame = requestAnimationFrame(sendPoint);
-    } else {
-      pointWaiting = false;
-    }
-  };
-  const cancelPoint = () => {
-    cancelAnimationFrame(pointFrame);
-    pointFrame = 0;
-    pointWaiting = false;
-  };
-  // Koniec wskazywania. Punkt, który jeszcze czeka (stuknięcie, odstęp między punktami, zatkane łącze), idzie
-  // najpierw zwykłym send: podążanie czyta stuknięcie jako „chodź tu” i dochodzi do ostatniego punktu —
-  // jak po stuknięciu hosta, dla którego punkt ustawia już samo wciśnięcie.
-  const dropPoint = () => {
-    if (pointWaiting && steering) {
-      const point = mirror?.clientToDrawing(pointX, pointY);
-      if (point && sendSafely(() => connection?.send({ type: 'point', x: point.x, y: point.y }))) pointHeld = true;
-    }
-    cancelPoint();
-    if (pointHeld && steering) sendSafely(() => connection?.send({ type: 'point' }));
-    pointHeld = false;
-  };
-  const setSteering = (granted) => {
-    if (granted === steering) return;
-    steering = granted;
-    // Odebrane stery kasują punkt po stronie hosta; tu przepada tylko to, co czekało na wysyłkę.
-    cancelPoint();
-    pointHeld = false;
-    view.setControl(granted);
-    // Oddane stery gość ma zobaczyć (E6-07): przy kartce po „Rysuj dalej” wraca do lustra stworka — jak po
-    // OŻYW, dopiero po skończonej kresce. Inaczej nikt by nie sterował: host oddał stery, a gość ich nie widzi.
-    if (granted && mirror) view.showCreature();
-  };
-
+  // Widok powstaje pierwszy: lustro i stery sięgają po sesję stworka dopiero przy zdarzeniu.
   const view = createGuestView(root, {
     roomCode,
     drawing,
     behaviors: BEHAVIOR_NAMES,
-    onCreatureShown: (shown) => {
-      mirrorShown = shown;
-      runMirror();
-      if (!shown) dropPoint(); // „Rysuj dalej”: lustra nie widać, więc palec nic już nie wskazuje
-    },
-    // Polecenia ze sterami (K-2): prośba o tryb — wciśnięty przycisk przełącza dopiero stan stworka od hosta;
-    // szturchnięcie z punktem, zasięgiem i chwilą pozy z lustra (pokeTarget, K-3 wersja 6) — trafienie liczy
-    // host; palec — punkt dla podążania.
-    onBehavior: (name) => {
-      if (steering) sendSafely(() => connection?.send({ type: 'behavior-request', name }));
-    },
-    onPoke: (clientX, clientY, mode) => {
-      if (!steering) return;
-      const target = mirror?.pokeTarget(clientX, clientY);
-      if (target) {
-        const { x, y, reach, seenAt } = target;
-        sendSafely(() => connection?.send({ type: 'poke', x, y, mode, reach, seenAt }));
-      }
-    },
-    onPoint: (clientX, clientY) => {
-      if (!steering) return;
-      pointX = clientX;
-      pointY = clientY;
-      pointWaiting = true;
-      if (pointFrame === 0) pointFrame = requestAnimationFrame(sendPoint);
-    },
-    onPointGone: dropPoint,
+    // Lustro pokazane albo schowane („Rysuj dalej”) i polecenia ze sterami: co z nich idzie do hosta (bez sterów
+    // — nic), rozstrzyga sesja stworka.
+    onCreatureShown: (shown) => creatures.setMirrorShown(shown),
+    onBehavior: (name) => creatures.requestBehavior(name),
+    onPoke: (clientX, clientY, mode) => creatures.poke(clientX, clientY, mode),
+    onPoint: (clientX, clientY) => creatures.point(clientX, clientY),
+    onPointGone: () => creatures.pointGone(),
   });
-
-  // Stan stworka hosta (K-2 `creature`). Pełny buduje nowe lustro (najpierw nowe, potem zniszczenie starego,
-  // jak OŻYW u hosta): nowy numer — kolejne OŻYW — pokazuje stworka zamiast kartki, a ten sam (ponowne
-  // powitanie) tylko odbudowuje lustro i zostawia gościa przy tym, co oglądał. Bez stworka u hosta — kartka.
-  const showHostCreature = (message) => {
-    if (!message.alive) {
-      dropMirror();
-      view.showSheet();
-      return;
-    }
-    if (message.drawing) {
-      let next;
-      try {
-        next = createCreatureMirror(message.drawing, { container: view.creatureMount, skeleton: message.skeleton });
-      } catch (error) {
-        // Szkielet, który nie pasuje do migawki, to błąd programu po stronie hosta: zostaje kartka.
-        logger.error('creature', error);
-        dropMirror();
-        view.showSheet();
-        return;
-      }
-      const isNew = message.number !== mirrorNumber;
-      mirror?.destroy();
-      mirror = next;
-      mirrorNumber = message.number;
-      if (isNew) view.showCreature();
-      runMirror();
-    }
-    if (message.number === mirrorNumber && message.behavior) view.setCreatureBehavior(message.behavior);
-  };
-  // Wiadomości hosta poza rysunkiem: stan stworka i pozy dla lustra — poza innego stworka przepada — oraz stery.
-  const onHostMessage = (message) => {
-    if (message.type === 'creature') showHostCreature(message);
-    else if (message.type === 'pose' && message.number === mirrorNumber) mirror?.push(message);
-    else if (message.type === 'control') setSteering(message.granted);
-  };
+  const creatures = createGuestCreatureSession({
+    createMirror: (snapshot, skeleton) => createCreatureMirror(snapshot, { container: view.creatureMount, skeleton }),
+    clock: PAGE_CLOCK,
+    showCreature: () => view.showCreature(),
+    showSheet: () => view.showSheet(),
+    showBehavior: (name) => view.setCreatureBehavior(name),
+    showControl: (granted) => view.setControl(granted),
+  });
 
   /** @type {ReturnType<typeof createGuestConnection> | null} powstaje, gdy identyfikator jest sprawdzony */
   let connection = null;
@@ -552,16 +292,15 @@ function openGuestScreen(root, roomCode, { onChangeCode }) {
   // a do tego czasu wskaźnik mówi „Przygotowuję połączenie”.
   const releaseGuestId = claimGuestId(storage, (guestId) => {
     connection = createGuestConnection({ guestId, drawing });
-    unsubscribe = connection.subscribe((event) => {
-      if (event.type === 'state') {
-        showState(event);
-        connected = event.state === 'connected';
-        if (!connected) setSteering(false); // zerwanie kończy stery, a następne powitanie zaczyna bez nich
-        runMirror();
-      } else if (event.type === 'message') {
-        onHostMessage(event.message);
-      }
+    // Widok stanu słucha przed sesją stworka: gość widzi rozłączenie, zanim zgasną stery i stanie lustro.
+    const stopStates = connection.subscribe((event) => {
+      if (event.type === 'state') showState(event);
     });
+    const detachCreatures = creatures.attach(connection);
+    unsubscribe = () => {
+      stopStates();
+      detachCreatures();
+    };
     connection.join(roomCode);
   });
 
@@ -581,11 +320,12 @@ function openGuestScreen(root, roomCode, { onChangeCode }) {
       window.removeEventListener('pagehide', saveNow);
       document.removeEventListener('visibilitychange', onVisibility);
       releaseGuestId();
+      // Sesja stworka przed odpięciem połączenia: czekająca klatka pompy i lustro (jego pętla, §4.4) kończą się,
+      // zanim zniknie widok, a sesja zamknięta przez własny koniec nie rusza już widoku.
+      creatures.destroy();
       unsubscribe();
-      cancelPoint();
       connection?.close();
       kept.destroy();
-      dropMirror(); // zatrzymuje pętlę lustra, zanim zniknie widok (§4.4)
       view.destroy();
     },
   };
