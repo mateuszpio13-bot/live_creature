@@ -10,10 +10,75 @@
   <!-- Ikona wbudowana: bez osobnego pliku przeglądarka nie zgłasza 404 o favicon.ico -->
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M6 20c0-7 4.5-13 10-13s10 6 10 13c0 4-3 6-10 6S6 24 6 20z' fill='%23ff8a5c'/%3E%3Ccircle cx='12.5' cy='16' r='2.2' fill='%230e1014'/%3E%3Ccircle cx='19.5' cy='16' r='2.2' fill='%230e1014'/%3E%3C/svg%3E">
   <!-- Ścieżki względne: aplikacja działa także z podfolderu na hostingu statycznym -->
-  <link rel="stylesheet" href="styles/base.css">
-  <link rel="stylesheet" href="styles/layout.css">
-  <link rel="stylesheet" href="styles/host.css">
-  <link rel="stylesheet" href="styles/guest.css">
+  <!-- Wersja w adresie (?v= i skrót treści, E7-02): po wdrożeniu przeglądarka nie weźmie z pamięci starego modułu
+       ani stylu. Mapa importów prowadzi pod adres z wersją każdy import modułu — także bibliotek z vendor/ — więc
+       musi stać przed pierwszym skryptem modułu. Wersje wpisuje node tools/stamp-assets.mjs, a node --test nie
+       przejdzie, gdy są nieaktualne. Przeglądarka bez map importów wczyta te same pliki bez wersji. -->
+  <script type="importmap">
+    {
+      "imports": {
+        "./src/app.js": "./src/app.js?v=6dc4bfdc",
+        "./src/config/app-config.js": "./src/config/app-config.js?v=880e860e",
+        "./src/creature/animation/behavior-manager.js": "./src/creature/animation/behavior-manager.js?v=b18356e0",
+        "./src/creature/animation/behaviors/explorer.js": "./src/creature/animation/behaviors/explorer.js?v=efb741aa",
+        "./src/creature/animation/behaviors/follower.js": "./src/creature/animation/behaviors/follower.js?v=43feb6ea",
+        "./src/creature/animation/behaviors/idle.js": "./src/creature/animation/behaviors/idle.js?v=ae31b580",
+        "./src/creature/animation/behaviors/party.js": "./src/creature/animation/behaviors/party.js?v=6fa888b2",
+        "./src/creature/animation/behaviors/registry.js": "./src/creature/animation/behaviors/registry.js?v=d6caaa40",
+        "./src/creature/animation/blinking.js": "./src/creature/animation/blinking.js?v=2616332c",
+        "./src/creature/animation/breathing.js": "./src/creature/animation/breathing.js?v=45905730",
+        "./src/creature/animation/gaze.js": "./src/creature/animation/gaze.js?v=96187c41",
+        "./src/creature/animation/squash-stretch.js": "./src/creature/animation/squash-stretch.js?v=055dd727",
+        "./src/creature/animation/sway.js": "./src/creature/animation/sway.js?v=e5c66a98",
+        "./src/creature/animation/tempo.js": "./src/creature/animation/tempo.js?v=1054a84d",
+        "./src/creature/animation/walk.js": "./src/creature/animation/walk.js?v=53ccd5d1",
+        "./src/creature/body-trail.js": "./src/creature/body-trail.js?v=230e2f05",
+        "./src/creature/creature-config.js": "./src/creature/creature-config.js?v=a73e711c",
+        "./src/creature/creature-parser.js": "./src/creature/creature-parser.js?v=b801fcb3",
+        "./src/creature/creature.js": "./src/creature/creature.js?v=6b95416a",
+        "./src/creature/mirror.js": "./src/creature/mirror.js?v=a7da51e6",
+        "./src/creature/physics/anchor.js": "./src/creature/physics/anchor.js?v=0e1fb07a",
+        "./src/creature/physics/constraints.js": "./src/creature/physics/constraints.js?v=8e695766",
+        "./src/creature/physics/poke.js": "./src/creature/physics/poke.js?v=f7cd82df",
+        "./src/creature/physics/springs.js": "./src/creature/physics/springs.js?v=9e5bb47a",
+        "./src/creature/pose.js": "./src/creature/pose.js?v=9d624b16",
+        "./src/creature/render/creature-renderer.js": "./src/creature/render/creature-renderer.js?v=ef62f506",
+        "./src/creature/render/pose-buffer.js": "./src/creature/render/pose-buffer.js?v=f4784f81",
+        "./src/creature/rig.js": "./src/creature/rig.js?v=0c921301",
+        "./src/creature/skin.js": "./src/creature/skin.js?v=67592902",
+        "./src/drawing/canvas.js": "./src/drawing/canvas.js?v=7751b9b9",
+        "./src/drawing/drawing-storage.js": "./src/drawing/drawing-storage.js?v=c01536e7",
+        "./src/drawing/eraser.js": "./src/drawing/eraser.js?v=5bbf3292",
+        "./src/drawing/history.js": "./src/drawing/history.js?v=a6b7bb91",
+        "./src/drawing/input.js": "./src/drawing/input.js?v=6fc30049",
+        "./src/drawing/smoothing.js": "./src/drawing/smoothing.js?v=70085b57",
+        "./src/drawing/strokes.js": "./src/drawing/strokes.js?v=c7f55d82",
+        "./src/network/creature-session.js": "./src/network/creature-session.js?v=4f8aad20",
+        "./src/network/drawing-receiver.js": "./src/network/drawing-receiver.js?v=2ef08b3d",
+        "./src/network/network.js": "./src/network/network.js?v=a8569475",
+        "./src/network/peer-manager.js": "./src/network/peer-manager.js?v=8f37b358",
+        "./src/network/protocol.js": "./src/network/protocol.js?v=2dd2914a",
+        "./src/network/room-code.js": "./src/network/room-code.js?v=10f7e7a7",
+        "./src/network/transport-queue.js": "./src/network/transport-queue.js?v=0a1c45a8",
+        "./src/ui/confirm-dialog.js": "./src/ui/confirm-dialog.js?v=5c92923b",
+        "./src/ui/guest-ui.js": "./src/ui/guest-ui.js?v=2a484976",
+        "./src/ui/host-ui.js": "./src/ui/host-ui.js?v=2fbf9852",
+        "./src/ui/mode-buttons.js": "./src/ui/mode-buttons.js?v=aaddff1b",
+        "./src/ui/qr-code.js": "./src/ui/qr-code.js?v=17580504",
+        "./src/ui/room-ui.js": "./src/ui/room-ui.js?v=45455d19",
+        "./src/ui/start-ui.js": "./src/ui/start-ui.js?v=19016641",
+        "./src/ui/status-ui.js": "./src/ui/status-ui.js?v=1ac59c01",
+        "./src/utils/logger.js": "./src/utils/logger.js?v=e197c228",
+        "./src/utils/random.js": "./src/utils/random.js?v=69245ec0",
+        "./vendor/peerjs/peerjs.min.js": "./vendor/peerjs/peerjs.min.js?v=7604d8c3",
+        "./vendor/qrcode-generator/qrcode.mjs": "./vendor/qrcode-generator/qrcode.mjs?v=ea91d711"
+      }
+    }
+  </script>
+  <link rel="stylesheet" href="styles/base.css?v=dbb71611">
+  <link rel="stylesheet" href="styles/layout.css?v=ce933568">
+  <link rel="stylesheet" href="styles/host.css?v=6a7928d1">
+  <link rel="stylesheet" href="styles/guest.css?v=9e06a03d">
 </head>
 <body>
   <main id="app" class="app">

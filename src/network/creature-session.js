@@ -3,7 +3,7 @@
 // przy zerwaniu i powitaniu. Bez DOM i bez efektów ubocznych przy imporcie (§4.1): stworka i lustro tworzą
 // fabryki, a zegar i widok podaje app.js (w testach — atrapy). Silnika moduł nie importuje — dostaje jego
 // uchwyty (K-3) — a z sieci zna tylko `state`, `subscribe`, `send` i `sendLatest` sesji hosta i połączenia
-// gościa (network.js), więc przekaźnik (E7-01) może zmienić drogę wiadomości pod nimi.
+// gościa (network.js), więc testy podstawiają za nie atrapę.
 
 import { APP_CONFIG } from '../config/app-config.js';
 import { logger } from '../utils/logger.js';
@@ -340,8 +340,8 @@ export function createGuestCreatureSession({ createMirror, clock, showCreature, 
   };
 
   // Palec gościa ze sterami (K-2 `point`, jednostki rysunku z lustra): najwyżej jeden punkt co poseIntervalMs,
-  // tyle, ile póz lustra — chód stworka gęstszego nie potrzebuje, a przez przekaźnik (E7-01) liczy się każda
-  // wiadomość. Wysyłkę sprawdza pętla klatek, a punkt przelicza lustro w chwili wysyłki, przez kadr, który gość
+  // tyle, ile póz lustra — chód stworka gęstszego nie potrzebuje, a rzadsze wiadomości oszczędzają
+  // łącze. Wysyłkę sprawdza pętla klatek, a punkt przelicza lustro w chwili wysyłki, przez kadr, który gość
   // właśnie widzi. Punkt idzie przez sendLatest — przy zatkanym łączu czeka, a nowszy go zastępuje. Zniknięcie
   // palca idzie zwykłym send, bo nie może przepaść — stworek szedłby za palcem, którego już nie ma. Host kasuje
   // punkt gościa sam, gdy odbiera stery albo gość się rozłącza.
