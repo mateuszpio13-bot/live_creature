@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseDrawing } from '../../src/creature/creature-parser.js';
+import { describeWithSkeleton, parseDrawing, skeletonOf } from '../../src/creature/creature-parser.js';
 import { CREATURE_CONFIG } from '../../src/creature/creature-config.js';
 
 /** Migawka K-1 z podanych kresek (identyfikatory nadawane po kolei, gdy brak). */
@@ -401,4 +401,97 @@ test('jedno oko w małej głowie: okiem jest kropka, nie kółko głowy, i to on
   assert.deepEqual(bird.eyes.map((eye) => eye.strokeIndex), [2]);
   assert.deepEqual(bird.eyes[0].pupils, []);
   assert.ok(bird.axis.headX > 700, `głowa przy oku: x = ${bird.axis.headX}`);
+});
+
+// --- Szkielet dla lustra u gościa (E6-06, D-02): host wysyła oś i oczy ze swojej analizy rysunku, a gość
+// przypina do nich tę samą migawkę — bez własnej analizy, więc obie strony deformują ten sam rysunek. ---
+
+/** Rysunki o różnych osiach i oczach: pionowy z oczami ze źrenicami, poziomy z jednym okiem, ukośny bez oczu. */
+function skeletonDrawings() {
+  return {
+    'pionowy, oczy ze źrenicami': snapshotOf(
+      { points: ellipse(500, 650, 260, 330, 120) },
+      { points: circle(410, 480, 30, 24) },
+      { points: circle(590, 480, 30, 24) },
+      { points: [410, 480] },
+      { points: [590, 480] },
+    ),
+    'poziomy, jedno oko': snapshotOf(
+      { points: segment(200, 500, 760, 500, 25) },
+      { points: [...circle(800, 470, 45, 30), 845, 470] },
+      { points: [810, 460] },
+    ),
+    'ukośny bez oczu': snapshotOf({ points: segment(150, 820, 830, 240, 30) }, { points: segment(300, 600, 420, 760, 7) }),
+  };
+}
+
+test('szkielet (E6-06): kopia węzłów osi i wybranych oczu, bez strat w JSON (K-2)', () => {
+  for (const [name, snapshot] of Object.entries(skeletonDrawings())) {
+    const description = parseDrawing(snapshot);
+    const skeleton = skeletonOf(description);
+    assert.deepEqual(JSON.parse(JSON.stringify(skeleton)), skeleton, `${name}: JSON`);
+    assert.deepEqual(skeleton.spine, description.spine, `${name}: węzły spoczynkowe osi`);
+    assert.notEqual(skeleton.spine, description.spine, `${name}: kopia, nie tablica parsera`);
+    assert.deepEqual(
+      skeleton.eyes,
+      description.eyes.map(({ strokeIndex, s, d, radius, pupils, inner, pupilRadius }) => ({ strokeIndex, s, d, radius, pupils, inner, pupilRadius })),
+      `${name}: oczy z rysunku (bez położenia na kartce — lustro liczy je z pozy)`,
+    );
+  }
+});
+
+test('opis ze szkieletu (E6-06): ta sama oś, przypięcia kresek i oczy co z parsera — lustro deformuje to samo', () => {
+  for (const [name, snapshot] of Object.entries(skeletonDrawings())) {
+    const description = parseDrawing(snapshot);
+    // Szkielet przez JSON, jak przez sieć (K-2).
+    const mirrored = describeWithSkeleton(snapshot, JSON.parse(JSON.stringify(skeletonOf(description))));
+    for (const key of ['headX', 'headY', 'tailX', 'tailY', 'length', 'dirX', 'dirY', 'normX', 'normY']) {
+      assertClose(mirrored.axis[key], description.axis[key], 1e-9, `${name}: oś ${key}`);
+    }
+    assert.deepEqual(mirrored.spine, description.spine, `${name}: kręgosłup`);
+    assert.equal(mirrored.strokes.length, description.strokes.length);
+    let worst = 0;
+    mirrored.strokes.forEach((stroke, i) => {
+      const original = description.strokes[i];
+      assert.equal(stroke.id, original.id);
+      assert.equal(stroke.lineWidth, original.lineWidth);
+      assert.equal(stroke.points, original.points, 'punkty migawki, bez kopii');
+      for (let p = 0; p < stroke.pins.length; p += 1) worst = Math.max(worst, Math.abs(stroke.pins[p] - original.pins[p]));
+    });
+    assert.ok(worst < 1e-9, `${name}: przypięcia różne o ${worst}`);
+    assert.deepEqual(
+      mirrored.eyes,
+      description.eyes.map(({ strokeIndex, s, d, radius, pupils, inner, pupilRadius }) => ({ strokeIndex, s, d, radius, pupils, inner, pupilRadius })),
+      `${name}: oczy`,
+    );
+  }
+});
+
+test('opis ze szkieletu: szkielet z sieci niespójny z migawką to TypeError — lustro nie powstaje', () => {
+  const snapshot = skeletonDrawings()['pionowy, oczy ze źrenicami'];
+  const good = skeletonOf(parseDrawing(snapshot));
+  const eye = good.eyes[0];
+  const broken = {
+    'brak szkieletu': undefined,
+    'kręgosłup z jednym węzłem': { ...good, spine: good.spine.slice(0, 2) },
+    'kręgosłup z nieparzystą liczbą współrzędnych': { ...good, spine: good.spine.slice(0, -1) },
+    'kręgosłup z NaN': { ...good, spine: good.spine.map((value, i) => (i === 3 ? NaN : value)) },
+    'kręgosłup jako tekst': { ...good, spine: good.spine.map(String) },
+    'oś bez długości': { ...good, spine: good.spine.map((value, i) => good.spine[i % 2]) },
+    'oczy nie są listą': { ...good, eyes: null },
+    'oko spoza kresek': { ...good, eyes: [{ ...eye, strokeIndex: snapshot.strokes.length }] },
+    'oko dorysowane w szkielecie': { ...good, eyes: [{ ...eye, strokeIndex: -1 }] },
+    'położenie wzdłuż osi poza 0…1': { ...good, eyes: [{ ...eye, s: 1.5 }] },
+    'odsunięcie nieskończone': { ...good, eyes: [{ ...eye, d: Infinity }] },
+    'promień zerowy': { ...good, eyes: [{ ...eye, radius: 0 }] },
+    'źrenica spoza kresek': { ...good, eyes: [{ ...eye, pupils: [99] }] },
+    'źrenice nie są listą': { ...good, eyes: [{ ...eye, pupils: 3 }] },
+    'ujemne wnętrze oka': { ...good, eyes: [{ ...eye, inner: -1 }] },
+    'promień źrenicy NaN': { ...good, eyes: [{ ...eye, pupilRadius: NaN }] },
+  };
+  for (const [name, skeleton] of Object.entries(broken)) {
+    assert.throws(() => describeWithSkeleton(snapshot, skeleton), TypeError, name);
+  }
+  // Szkielet bez oczu (rysunek ich nie miał — lustro je dorysuje) jest poprawny.
+  assert.equal(describeWithSkeleton(snapshot, { ...good, eyes: [] }).eyes.length, 0);
 });

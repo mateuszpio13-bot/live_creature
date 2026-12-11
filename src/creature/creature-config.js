@@ -34,6 +34,7 @@ export const CREATURE_CONFIG = Object.freeze({
     // Gruby stworek zgina się mniej (testy etapu 5): limit zgięcia maleje z obwodem tak, żeby tusz
     // na brzegu ciała rozciągał się przy zgięciu najwyżej około tyle razy — okrągły kleks kołysze
     // się w całości, zamiast łamać się jak wąż. Chudego stworka ogranicza dopiero maxBendDegrees.
+    // Tryb, który pogrubia ciało (K-4), zaostrza limit w tej samej proporcji (E6-04).
     maxInkFanning: 3,
     // Obwód to ten percentyl odległości tuszu od osi: maksimum dałoby władzę pojedynczej plamce
     // daleko od ciała.
@@ -70,7 +71,8 @@ export const CREATURE_CONFIG = Object.freeze({
     stiffness: 300,
     damping: 12,
     // Widełki skali grubości — limit stabilności: nawet skrajny stan nie spłaszczy stworka
-    // do kreski ani nie nadmucha go w balon.
+    // do kreski ani nie nadmucha go w balon. Wspólne (E6-04): trzymają squash & stretch, mnożnik
+    // grubości trybu (K-4) i całą grubość ciała razem z oddechem — iloczyn czynników sięgał 2,2.
     minScale: 0.7,
     maxScale: 1.45,
   }),
@@ -228,5 +230,193 @@ export const CREATURE_CONFIG = Object.freeze({
     referenceElongation: 2.5,
     waveScaleMin: 0.5,
     waveScaleMax: 1.6,
+  }),
+  poke: Object.freeze({
+    // Szturchnięcie (E6-00, physics/poke.js). Prędkość, którą dostaje dotknięte miejsce ciała,
+    // w długościach osi na sekundę przy masie węzła 1: lekki ogon dostaje więcej, ciężki tułów
+    // mniej (E5-03). Przy 1,5 stworek odskakuje o ~12–25% osi i wraca w 0,5–1,5 s (pomiar E6-00);
+    // limit prędkości i ograniczenia geometrii (physics) trzymają też serię szybkich stuknięć.
+    speedAxes: 1.5,
+    // Udział ściśnięcia wzdłuż ciała w stronę miejsca dotknięcia, względem odepchnięcia od palca:
+    // palec wciska się w ciało, które grubieje, odbija i wraca (squash & stretch). Samo
+    // odepchnięcie zgina ciało prawie bez zmiany długości, więc grubość drgnęłaby o ±4%; ze
+    // ściśnięciem zmienia się o ~10–25% (pomiar E6-00).
+    squashShare: 1,
+    // Przy samym palcu ściśnięcie słabnie: węzeł bliżej miejsca dotknięcia niż tyle segmentu rusza
+    // ku niemu proporcjonalnie do odległości, dalej — pełną siłą. Węzeł pod palcem tylko odskakuje,
+    // a kierunek ściśnięcia nie przeskakuje, gdy palec trafia tuż obok węzła.
+    squashFadeSegments: 0.5,
+    // Zasięg impulsu wzdłuż ciała (odchylenie krzywej Gaussa) w długościach osi — co najmniej tyle;
+    // grubszy stworek dostaje szerszy zasięg (swój obwód), więc odskakuje w całości, zamiast się
+    // łamać (jak limit zgięcia z E5-04).
+    spreadAxes: 0.15,
+    // Zapas trafienia wokół sylwetki w pikselach ekranu (CSS): stworek reaguje też na stuknięcie
+    // tuż obok cienkiej kreski — palec jest grubszy od kursora. Stuknięcie w lustro gościa (E6-07)
+    // ma ten sam zapas w pikselach jego ekranu (mirror.js: pokeTarget).
+    hitSlopPx: 16,
+    // Ślad ciała dla stuknięć z lustra gościa (E6-07, body-trail.js): tyle ostatnich klatek — 4 s przy
+    // 60 Hz, 1,7 s przy 144 Hz — z zapasem ponad opóźnienie lustra (bufor 150 ms, przy rwanej sieci
+    // do ok. 0,7 s; tests/browser/mirror.json).
+    trailFrames: 240,
+    // Rozdzielczość sylwetki do trafienia: tyle pasm wzdłuż osi, w każdym zasięg tuszu w poprzek ciała.
+    profileBins: 24,
+    // Tryb przesuwający (D-20): prędkość ślizgu całego stworka po stuknięciu, w długościach osi na
+    // sekundę. Z tarciem z grupy anchor daje drogę ok. 1,2 / 3 = 40% osi na stuknięcie — wyraźny
+    // krok, ale nie ucieczka z ekranu (pomiar E6-00).
+    glideSpeedAxes: 1.2,
+  }),
+  behaviors: Object.freeze({
+    // Przełączanie trybów (K-4, E6-01): nowy tryb wchodzi, a poprzedni wygasa przez tyle sekund —
+    // waga rośnie 0→1 gładko, z zerową prędkością na końcach, więc falowanie, oddech i grubość ciała
+    // przechodzą płynnie, a siły nowego trybu narastają bez szarpnięcia. Krócej niż pół okresu
+    // falowania (1,5–2,9 s, pomiar E6-01): odpowiedź na przycisk hosta widać od razu.
+    blendS: 0.6,
+  }),
+  anchor: Object.freeze({
+    // Ruchoma kotwica (E6-00, physics/anchor.js): przesunięcie pozy spoczynkowej, gdy stworek sunie
+    // po scenie. Tarcie ślizgu (1/s): prędkość gaśnie jak przy tłumieniu sprężyn, więc droga to
+    // prędkość/tarcie, a ślizg trwa ułamek sekundy dłużej niż odskok ciała.
+    friction: 3,
+    // Odbicie od brzegu sceny: taka część prędkości zostaje. Przy miękkim odbiciu (0,2) ciało
+    // doganiające kotwicę mocniej przestrzeliwuje brzeg (pomiar E6-00: kleks 9% osi za sceną).
+    restitution: 0.35,
+    // Limit prędkości ślizgu (osi/s): seria stuknięć w jedną stronę sumuje prędkość, a stworek nie
+    // może przelecieć przez ekran — dwa stuknięcia to już limit.
+    maxSpeedAxes: 2.4,
+    // Poniżej tej prędkości (osi/s) ślizg staje: bez niekończącego się pełzania o ułamki jednostki.
+    stopSpeedAxes: 0.01,
+    // Zapas od brzegu sceny jako ułamek osi: ciało dogania kotwicę z opóźnieniem (do 20% osi),
+    // a stuknięcie prosto w ścianę dokłada zwykły odskok i ściśnięcie. Pomiar E6-00 (seria takich
+    // stuknięć, 7 rysunków, 4 ściany): przy 15% tusz wystawał za scenę do 14% osi, przy 25% — tylko
+    // gruby, okrągły kleks, do 6% osi przez ułamek sekundy (8%, odkąd palec za końcem ciała wpycha
+    // w głąb całe ciało). Kotwica zostaje w scenie zawsze. Zapas liczy się od ramki tuszu, która
+    // rośnie, gdy tryb pogrubia ciało (E6-04) — inaczej przy mnożniku 1,45 tusz wychodził za scenę
+    // do 34% osi.
+    edgeMarginAxes: 0.25,
+  }),
+  walk: Object.freeze({
+    // Chód stworka (E6-03, animation/walk.js) — wspólny dla trybów, które prowadzą go po scenie
+    // (odkrywca, podążanie): jeden stworek chodzi zawsze tak samo, tryb wybiera tylko cel i prędkość.
+    // Długości w osiach ciała, czasy w sekundach. Cel trzyma taki odstęp od granic zakresu kotwicy:
+    // dojście z hamowaniem nie dotyka ściany.
+    edgeInsetAxes: 0.1,
+    // Bez granic sceny (stworek bez sceny, testy) zakres celów to tyle osi wokół rysunku.
+    freeRangeAxes: 1.5,
+    // Rytm kroków: prędkość pulsuje o taki ułamek w okresie strideS (dla stworka o osi odniesienia;
+    // mnożony przez tempo życia, animation/tempo.js).
+    strideS: 0.55,
+    strideDepth: 0.5,
+    // Kołysanie w poprzek kierunku marszu w rytmie kroków: amplituda przyspieszenia ciała (osi/s²).
+    // Pomiar E6-02: środek ciała kiwa się o 1–3% osi, tusz rozciąga się najwyżej ×2,1 (bez kołysania
+    // ×1,7). Silniejsze trzęsie lżejszymi kończynami i luźnymi kropkami bardziej niż całym ciałem,
+    // bo sprężyny oddają je zależnie od masy węzła (E5-03).
+    swingAxes: 2.5,
+    // Ster kotwicy: największe przyspieszenie (osi/s²) — ruszanie, rytm kroków i nagłe zatrzymanie
+    // (punkt podążania podszedł do stworka) — oraz hamowanie przed celem (osi/s²). Stworek doszedł,
+    // gdy do celu zostało mniej niż arriveAxes.
+    accelAxes: 6,
+    brakeAxes: 1.5,
+    arriveAxes: 0.05,
+    // Falowanie w marszu (0…1, w spoczynku pełne): rytm kroków czyta się wyraźniej.
+    walkSway: 0.4,
+    // Odruchy wygrywają (K-4): prędkość kotwicy różna od przewidzianej przez ster o więcej niż tyle
+    // (osi/s) — szturchnięcie, odbicie od brzegu, mniejsza scena — i tryb puszcza ster. Wyżej niż
+    // próg zatrzymania kotwicy (anchor.stopSpeedAxes): samo zatrzymanie wybiegu nie jest obcą siłą.
+    yieldSpeedAxes: 0.02,
+    // Bezpiecznik: po puszczeniu steru tryb czeka, aż kotwica stanie, najwyżej tyle sekund — ślizg,
+    // który się nie kończy, nie zatrzyma trybu na zawsze. Wspólny dla trybów, które chodzą.
+    driftMaxS: 5,
+  }),
+  explorer: Object.freeze({
+    // Odkrywca (E6-02, animation/behaviors/explorer.js): stworek sam zwiedza scenę — odpoczywa,
+    // rozgląda się, idzie do wybranego miejsca i znów odpoczywa; idzie chodem z grupy walk.
+    // Długości w osiach ciała, czasy w sekundach. Odpoczynek między wyprawami losowany
+    // z przedziału; pierwszy po włączeniu trybu jest krótki — odpowiedź na przycisk hosta widać od razu.
+    restMinS: 1.2,
+    restMaxS: 3,
+    firstRestS: 0.3,
+    // Rozglądanie się przed wyprawą: od jednego do tylu spojrzeń na miejsca, do których mógłby
+    // pójść, każde trzymane losowy czas z przedziału; ostatnie wskazuje cel.
+    scoutMaxLooks: 2,
+    scoutMinHoldS: 0.35,
+    scoutMaxHoldS: 0.8,
+    // Długość wyprawy: krótsza nie wygląda na zwiedzanie, dłuższa — na ucieczkę przez scenę.
+    // W ciasnej scenie stworek idzie najdalej, jak może, ale nie krócej niż tightTripAxes —
+    // inaczej tylko się rozgląda.
+    minTripAxes: 0.6,
+    maxTripAxes: 2.5,
+    tightTripAxes: 0.15,
+    // Średnia prędkość marszu (osi/s): spacer.
+    speedAxes: 0.5,
+    // Próby losowania celu na jedną decyzję: w zwykłej scenie prawie zawsze któraś trafia w przedział
+    // długości wyprawy, a w ciasnej zostaje najdalsza.
+    targetTries: 8,
+    // Bezpiecznik marszu: najwyżej tyle razy dłużej niż przejście drogi ze średnią prędkością, plus zapas
+    // w sekundach — cel, do którego coś nie pozwala dojść, nie zatrzyma stworka na zawsze.
+    tripTimeFactor: 3,
+    tripTimeExtraS: 2,
+  }),
+  follower: Object.freeze({
+    // Podążanie (E6-03, animation/behaviors/follower.js): stworek idzie za punktem wskazanym
+    // kursorem albo palcem (wejście 'point', K-3) chodem z grupy walk i staje obok niego, patrząc
+    // na punkt. Długości w osiach ciała.
+    // Średnia prędkość marszu (osi/s): żwawiej niż odkrywca — ktoś go woła.
+    speedAxes: 0.8,
+    // Stworek staje, gdy punkt jest tyle osi od środka jego osi (kursor przy końcu ciała, a nie
+    // w środku stworka), a rusza znowu, gdy punkt odejdzie dalej o startAxes — drobne ruchy ręki
+    // nie każą mu dreptać w miejscu.
+    reachAxes: 0.5,
+    startAxes: 0.2,
+  }),
+  party: Object.freeze({
+    // Impreza (E6-04, animation/behaviors/party.js): taniec w miejscu w stałym takcie — przysiad na
+    // każde uderzenie, wychylenie na przemian w boki, wzrok w stronę wychylenia. Długości w osiach
+    // ciała, mierzone przy głowie (ogon stoi). Takt w uderzeniach na minutę, z zegara symulacji
+    // (w E8-04 da go muzyka); co beatsPerBar uderzeń akcent — przysiad i puls grubości accent razy
+    // mocniejsze.
+    tempoBpm: 120,
+    beatsPerBar: 4,
+    accent: 1.5,
+    // Przysiad: głowa schodzi ku ogonowi o dipAxes, ciało ściska się i odbija (squash & stretch
+    // z fizyki). Zejście zajmuje dipFraction uderzenia — szybko, w takt — a powrót resztę. Pomiar
+    // E6-04 (7 rysunków): szarpnięcie głowy do 11,5 osi/s² przy progu odruchu mrugania 30, ściśnięcie
+    // ciała do 7%, szerokość z pulsem grubości 0,92–1,30 rysunku.
+    dipAxes: 0.04,
+    dipFraction: 0.35,
+    // Wychylenie: głowa na przemian o tyle w obie strony, skrajnie na uderzeniach. Po wyjściu z tańca
+    // lekkie węzły wracają szybciej niż ciężkie, więc ciało na chwilę się zgina: przy 6% czworonóg
+    // dochodził do limitu zgięcia (pomiar E6-04), przy 4,5% — do 15° przy limicie 18°.
+    leanAxes: 0.045,
+    // Puls grubości w takt przysiadu (mnożnik trybu, K-4): tyle na uderzeniu, accent razy więcej na akcencie.
+    puff: 0.12,
+    // Wzrok: punkt tyle osi w bok od głowy przy skrajnym wychyleniu; dalszy niż gaze.targetReachAxes,
+    // więc oczy dochodzą do pełnego wychylenia, zanim ciało dojdzie do skrajnego.
+    gazeAxes: 1,
+    // Taniec rozkręca się od zera przez tyle uderzeń. Bez tego tor zaczynał się w skrajnym wychyleniu,
+    // lekka głowa dobiegała do niego szybciej niż ciężka szyja i czworonóg zginał się do limitu
+    // (pomiar E6-04: 17,5°; przy 4 uderzeniach 2,5° — tyle co w samym tańcu).
+    startBeats: 4,
+    // Falowanie i oddech przyciszone (w spoczynku pełne): takt czyta się wyraźnie, a puls grubości
+    // zastępuje oddech.
+    sway: 0.2,
+    breath: 0,
+  }),
+  mirror: Object.freeze({
+    // Lustro stworka u gościa (E6-06, D-02; render/pose-buffer.js): pozy z silnika hosta przychodzą
+    // kilkanaście razy na sekundę (APP_CONFIG.network.poseIntervalMs) z nierównym opóźnieniem sieci,
+    // więc gość odtwarza je z bufora z tym opóźnieniem za najszybszą dostawą, interpolując między
+    // sąsiednimi pozami. Mieści odstęp póz (ok. 67 ms) i rozrzut dostaw do ok. 80 ms; D-02 dopuszcza
+    // 0,1–0,2 s. Spóźniona ponad to poza zatrzymuje lustro na chwilę na najnowszej.
+    delayMs: 150,
+    // Przesunięcie zegara hosta względem gościa to najmniejsza różnica „przyjście − czas pozy” z tylu
+    // ostatnich milisekund: opóźnienie sieci tylko dokłada, więc minimum to najszybsza droga.
+    clockWindowMs: 2000,
+    // Zmiana tego przesunięcia (np. wolniejsza trasa) dochodzi płynnie — odtwarzanie przyspiesza albo
+    // zwalnia najwyżej o ten ułamek, czego oko nie widzi — a większa niż resyncMs przeskakuje od razu
+    // (zatkane łącze, które puściło: lustro nie nadrabia sekund w zwolnionym tempie).
+    clockSlew: 0.05,
+    resyncMs: 1000,
+    // Tyle póz mieści bufor — przy 15 na sekundę ok. 2 s, z zapasem na opóźnienie i chwilowe zatory.
+    capacity: 32,
   }),
 });

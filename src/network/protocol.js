@@ -15,7 +15,7 @@ export const PROTOCOL_VERSION = 1;
 
 const { maxFrameBytes, maxMessageBytes } = APP_CONFIG.network;
 const { shortSide, minAspect, maxAspect } = APP_CONFIG.sheet;
-const { maxPoints, maxStrokeId } = APP_CONFIG.drawing;
+const { maxStrokes, maxPoints, maxStrokeId } = APP_CONFIG.drawing;
 
 // Identyfikator gościa nic nie znaczy — ma tylko odróżniać gości. Same małe litery i cyfry: tekst
 // protokołu zostaje w ASCII, więc rozmiar ramki w znakach to jej rozmiar w bajtach.
@@ -26,6 +26,17 @@ const GUEST_ID_PATTERN = /^[a-z0-9]{8,32}$/;
 // Punkt dalej niż najdłuższy możliwy bok kartki (K-1) to śmieci niezależnie od kartki odbiorcy;
 // bliższy przytnie do kartki sam model rysunku.
 const MAX_COORDINATE = shortSide * Math.max(maxAspect, 1 / minAspect);
+
+// Stworek hosta dla lustra u gościa (E6-06, D-02): nazwa trybu jak w K-4 (jak rola w K-1), szkielet i poza
+// (K-3 wersja 5). Granice to tylko sito na liczby bez sensu — szkielet i pozę dopasowuje do migawki silnik
+// gościa. Stworek chodzi też po pasie sceny obok kartki, a kadr wąskiej sceny bywa wiele razy dłuższy od
+// kartki, więc współrzędne stworka nie mają granic K-1.
+const NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
+const MAX_NAME_LENGTH = 32;
+const MAX_SPINE_NODES = 64;
+const MAX_EYES = 16;
+const MAX_SCENE_COORDINATE = 1e6;
+const MAX_GIRTH = 10;
 
 const PART_TYPE = 'part';
 // Zapas na kopertę części (typ, guestId, numery) — z nadmiarem; sprawdza to test.
@@ -41,6 +52,24 @@ const ANY = 'any';
 
 const isPlainObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isCoordinate = (value) => typeof value === 'number' && value >= 0 && value <= MAX_COORDINATE;
+// Liczba w [low, high] — bez NaN, nieskończoności i napisów, które porównanie zamieniłoby na liczby.
+const isNumberIn = (value, low, high) => typeof value === 'number' && value >= low && value <= high;
+const isSceneNumber = (value) => isNumberIn(value, -MAX_SCENE_COORDINATE, MAX_SCENE_COORDINATE);
+const isStrokeIndex = (value) => Number.isInteger(value) && value >= 0 && value < maxStrokes;
+/** Lista liczb w [low, high] o długości w [minLength, maxLength] — parzystej, gdy `pairs`. */
+function isNumberList(value, { minLength, maxLength, low, high, pairs = false }) {
+  if (!Array.isArray(value) || value.length < minLength || value.length > maxLength) return false;
+  if (pairs && value.length % 2 !== 0) return false;
+  // Pętla po indeksach, a nie every(): dziura w tablicy też jest błędem.
+  for (let i = 0; i < value.length; i += 1) if (!isNumberIn(value[i], low, high)) return false;
+  return true;
+}
+/** Lista numerów kresek migawki (źrenice oka), najwyżej `maxLength`. */
+function isStrokeIndexList(value, maxLength) {
+  if (!Array.isArray(value) || value.length > maxLength) return false;
+  for (let i = 0; i < value.length; i += 1) if (!isStrokeIndex(value[i])) return false;
+  return true;
+}
 const problemIf = (bad, problem) => (bad ? problem : null);
 // Krótki opis wartości z sieci do komunikatu. Bez String(): obiekt z polem „toString” rzuciłby wyjątek.
 const describe = (value) => (typeof value === 'string' ? value.slice(0, 40) : typeof value);
@@ -68,7 +97,7 @@ const pointsField = field((value) => {
 });
 const lineWidthField = field((value) => problemIf(!isValidLineWidth(value), 'nieprawidłowa grubość kreski'));
 const seqField = field((value) => problemIf(!(Number.isSafeInteger(value) && value >= 0), 'nieprawidłowy numer'));
-const aliveField = field((value) => problemIf(typeof value !== 'boolean', 'oczekiwano true albo false'));
+const flagField = field((value) => problemIf(typeof value !== 'boolean', 'oczekiwano true albo false'));
 const oneOfField = (...allowed) => field((value) => problemIf(!allowed.includes(value), 'nieznana wartość'));
 // Migawka K-1 sprawdzana przez model rysunku; dalej idą tylko pola K-1, bez obcych dodatków.
 const drawingField = field(validateSnapshot, ({ version, width, height, strokes }) => ({
@@ -83,7 +112,102 @@ const drawingField = field(validateSnapshot, ({ version, width, height, strokes 
   })),
 }));
 
-/** Typy wiadomości K-2: kto może je nadać i jakie mają pola poza kopertą. */
+const creatureNumberField = field((value) =>
+  problemIf(!(Number.isSafeInteger(value) && value >= 1), 'nieprawidłowy numer stworka'),
+);
+const behaviorField = field((value) =>
+  problemIf(
+    !(typeof value === 'string' && value.length <= MAX_NAME_LENGTH && NAME_PATTERN.test(value)),
+    'nieprawidłowa nazwa zachowania',
+  ),
+);
+// Węzły kręgosłupa [x0, y0, …] od głowy — w szkielecie spoczynkowe, w pozie bieżące.
+const SPINE = { minLength: 4, maxLength: 2 * MAX_SPINE_NODES, low: -MAX_SCENE_COORDINATE, high: MAX_SCENE_COORDINATE, pairs: true };
+const spineField = field((value) => problemIf(!isNumberList(value, SPINE), 'nieprawidłowy kręgosłup'));
+const girthField = field((value) =>
+  problemIf(
+    !isNumberList(value, { minLength: 2, maxLength: MAX_SPINE_NODES, low: Number.MIN_VALUE, high: MAX_GIRTH }),
+    'nieprawidłowa grubość ciała',
+  ),
+);
+const timeField = field((value) => problemIf(!isNumberIn(value, 0, Number.MAX_SAFE_INTEGER), 'nieprawidłowy czas'));
+const opennessField = field((value) => problemIf(!isNumberIn(value, 0, 1), 'oczekiwano liczby 0…1'));
+const lookField = field((value) =>
+  problemIf(!isNumberList(value, { minLength: 2, maxLength: 2, low: -1, high: 1 }), 'nieprawidłowe spojrzenie'),
+);
+const frameField = field((value) =>
+  problemIf(
+    !isNumberList(value, { minLength: 4, maxLength: 4, low: -MAX_SCENE_COORDINATE, high: MAX_SCENE_COORDINATE }) ||
+      !(value[2] > 0 && value[3] > 0),
+    'nieprawidłowy kadr',
+  ),
+);
+const isEye = (eye) =>
+  isPlainObject(eye) &&
+  isStrokeIndex(eye.strokeIndex) &&
+  isNumberIn(eye.s, 0, 1) &&
+  isSceneNumber(eye.d) &&
+  isNumberIn(eye.radius, Number.MIN_VALUE, MAX_SCENE_COORDINATE) &&
+  isStrokeIndexList(eye.pupils, MAX_EYES) &&
+  isNumberIn(eye.inner, 0, MAX_SCENE_COORDINATE) &&
+  isNumberIn(eye.pupilRadius, 0, MAX_SCENE_COORDINATE);
+// Szkielet stworka (K-3 wersja 5): oś i oczy z analizy rysunku u hosta; dalej idą tylko jego pola.
+const skeletonField = field(
+  (value) => {
+    if (!isPlainObject(value)) return 'oczekiwano obiektu';
+    if (!isNumberList(value.spine, SPINE)) return 'nieprawidłowy kręgosłup';
+    if (!Array.isArray(value.eyes) || value.eyes.length > MAX_EYES) return 'nieprawidłowa lista oczu';
+    for (let i = 0; i < value.eyes.length; i += 1) if (!isEye(value.eyes[i])) return 'nieprawidłowe oko';
+    return null;
+  },
+  ({ spine, eyes }) => ({
+    spine,
+    eyes: eyes.map(({ strokeIndex, s, d, radius, pupils, inner, pupilRadius }) => ({ strokeIndex, s, d, radius, pupils, inner, pupilRadius })),
+  }),
+);
+
+/**
+ * Pełny stan stworka (E6-06): migawka i szkielet idą razem — lustro buduje z nich stworka — i tylko
+ * z żywym stworkiem o numerze; stworek z pustego rysunku nie istnieje (K-3), a oko ze szkieletu wskazuje
+ * kreskę migawki. Bez migawki to zmiana trybu albo „brak stworka”.
+ */
+function checkCreature({ alive, number, drawing, skeleton }) {
+  if ((drawing === undefined) !== (skeleton === undefined)) return 'migawka i szkielet idą razem';
+  if (drawing === undefined) return null;
+  if (alive !== true || number === undefined) return 'migawka tylko z żywym stworkiem i jego numerem';
+  const count = drawing.strokes.length;
+  if (count === 0) return 'stworek z pustego rysunku';
+  for (const { strokeIndex, pupils } of skeleton.eyes) {
+    if (strokeIndex >= count || pupils.some((index) => index >= count)) return 'oko spoza kresek migawki';
+  }
+  return null;
+}
+
+/** Poza: grubość w każdym węźle kręgosłupa. */
+function checkPose({ spine, girth }) {
+  return problemIf(girth.length * 2 !== spine.length, 'grubość nie pasuje do kręgosłupa');
+}
+
+// Stery gościa (E6-07, D-21): punkt i szturchnięcie w jednostkach rysunku, jak poza stworka — więc też bez
+// granic K-1 (pas sceny obok kartki). Zasięg trafienia gość liczy w skali swojego lustra: ten sam zapas
+// w pikselach ekranu to na małym telefonie więcej jednostek rysunku niż u hosta. Szturchnięcie niesie też
+// czas hosta pozy, którą gość widział (jak `time` pozy): lustro jest opóźnione, a stworek mógł odejść.
+const sceneCoordinateField = field((value) => problemIf(!isSceneNumber(value), 'nieprawidłowa współrzędna sceny'));
+const reachField = field((value) => problemIf(!isNumberIn(value, 0, MAX_SCENE_COORDINATE), 'nieprawidłowy zasięg'));
+// Tryby szturchnięcia z K-3 (D-20). Lista jest zamknięta — inaczej niż tryby zachowań z rejestru K-4 —
+// więc sito ją zna; nowy tryb szturchnięcia zmienia K-3, tę linię, listę silnika (creature.js) i przyciski
+// trybów (ui/mode-buttons.js).
+const pokeModeField = oneOfField('spring', 'push');
+
+/** Punkt palca gościa: oba pola albo żadne — palec zszedł z lustra. */
+function checkPoint({ x, y }) {
+  return problemIf((x === undefined) !== (y === undefined), 'x i y idą razem');
+}
+
+/**
+ * Typy wiadomości K-2: kto może je nadać, jakie mają pola poza kopertą i — gdy pola zależą od siebie —
+ * sprawdzenie całości (check: opis problemu albo null, po sprawdzeniu pól).
+ */
 const MESSAGE_TYPES = Object.freeze({
   // Inicjujące.
   hello: { from: GUEST, fields: {} },
@@ -104,7 +228,45 @@ const MESSAGE_TYPES = Object.freeze({
   // Statusy.
   ping: { from: ANY, fields: { seq: seqField } },
   pong: { from: ANY, fields: { seq: seqField } },
-  creature: { from: HOST, fields: { alive: aliveField } },
+  // Stworek hosta (E6-06): `creature` — stan (pełny z migawką i szkieletem albo sama zmiana trybu),
+  // `pose` — poza z ostatniej klatki dla lustra u gościa, kilkanaście razy na sekundę.
+  creature: {
+    from: HOST,
+    fields: {
+      alive: flagField,
+      number: optional(creatureNumberField),
+      behavior: optional(behaviorField),
+      drawing: optional(drawingField),
+      skeleton: optional(skeletonField),
+    },
+    check: checkCreature,
+  },
+  pose: {
+    from: HOST,
+    fields: {
+      number: creatureNumberField,
+      time: timeField,
+      spine: spineField,
+      girth: girthField,
+      open: opennessField,
+      look: lookField,
+      frame: frameField,
+    },
+    check: checkPose,
+  },
+  // Stery gościa (E6-07, D-21): host je oddaje i odbiera (`control`), a gość, który je ma, wysyła polecenia
+  // dla stworka hosta — wybór trybu, szturchnięcie i punkt palca (bez współrzędnych: palec zszedł z lustra).
+  control: { from: HOST, fields: { granted: flagField } },
+  'behavior-request': { from: GUEST, fields: { name: behaviorField } },
+  poke: {
+    from: GUEST,
+    fields: { x: sceneCoordinateField, y: sceneCoordinateField, mode: pokeModeField, reach: reachField, seenAt: timeField },
+  },
+  point: {
+    from: GUEST,
+    fields: { x: optional(sceneCoordinateField), y: optional(sceneCoordinateField) },
+    check: checkPoint,
+  },
 });
 
 const typeSpec = (type) => (typeof type === 'string' && Object.hasOwn(MESSAGE_TYPES, type) ? MESSAGE_TYPES[type] : null);
@@ -116,6 +278,9 @@ function checkFields(value, fields) {
   }
   return null;
 }
+
+// Pola, a gdy wszystkie są dobre — całość wiadomości.
+const checkMessage = (value, spec) => checkFields(value, spec.fields) ?? spec.check?.(value) ?? null;
 
 // Tylko znane pola: obce nie przechodzą przez sieć ani nie trafiają do aplikacji.
 function copyFields(value, fields) {
@@ -151,7 +316,7 @@ export function encodeMessage(message) {
   const spec = typeSpec(message?.type);
   if (!spec) throw new TypeError(`Nieznany typ wiadomości: ${describe(message?.type)}.`);
   if (!isValidGuestId(message.guestId)) throw new TypeError('Nieprawidłowy identyfikator gościa.');
-  const problem = checkFields(message, spec.fields);
+  const problem = checkMessage(message, spec);
   if (problem) throw new TypeError(`Nieprawidłowa wiadomość ${message.type} — ${problem}.`);
 
   const { type, guestId } = message;
@@ -223,10 +388,10 @@ export function createMessageDecoder({ sender }) {
   }
 
   function readMessage(value) {
-    const { fields } = MESSAGE_TYPES[value.type];
-    const problem = checkFields(value, fields);
+    const spec = MESSAGE_TYPES[value.type];
+    const problem = checkMessage(value, spec);
     if (problem) return fail('bad-payload', { detail: `${value.type} — ${problem}` });
-    return { status: 'message', message: { type: value.type, guestId: value.guestId, ...copyFields(value, fields) } };
+    return { status: 'message', message: { type: value.type, guestId: value.guestId, ...copyFields(value, spec.fields) } };
   }
 
   // Części przychodzą kolejno i bez przeplatania (kanał jest uporządkowany, a nadawca tak je wysyła),

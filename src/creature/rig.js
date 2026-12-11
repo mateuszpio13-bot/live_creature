@@ -1,39 +1,73 @@
 // Szkielet stworka (E4-03, D-13): kręgosłup jako łańcuch sprężyn na węzłach osi z parsera
 // i przypięte do niego punkty rysunku. Rig prowadzi fizykę stałym krokiem z akumulatorem
 // i limitem skoku czasu (§4.4), po każdym kroku nakłada twarde limity geometrii
-// (constraints.js, E5-04), a `pose()` przelicza zdeformowane kreski z przypięć (s, d):
-// punkt leży na gładkiej krzywej Hermite'a (Catmulla-Roma) przez węzły łańcucha, odsunięty
-// w poprzek o d wzdłuż ciągłej normalnej (E5-02), razy grubość ciała ze squash & stretch
-// (E5-05) i oddychania (E5-06) — na prostym, spoczynkowym kręgosłupie krzywa jest dokładnie
-// prostą, a w chwili ożywienia grubość to 1, więc pierwsza poza odtwarza rysunek co do punktu.
-// Ruch spoczynkowy (E4-05) to boczna fala
-// wędrująca od głowy do ogona, o częstotliwości i fali dopasowanych do wielkości i wydłużoności
-// rysunku oraz sile dzielonej przez masy węzłów (E5-03): siła kotwiczna przesuniętego celu, liczona w każdym kroku fizyki
-// z czasu symulacji — więc jest niezależna od klatek i deterministyczna; dwie niewspółmierne
-// częstotliwości nie powtarzają się jak metronom. Bez DOM (D-16), bez alokacji w klatce:
+// (constraints.js, E5-04), a `pose()` przelicza zdeformowane kreski skórą (skin.js, E6-06):
+// z węzłów łańcucha i grubości ciała ze squash & stretch (E5-05) i oddychania (E5-06) —
+// na prostym, spoczynkowym kręgosłupie krzywa skóry jest dokładnie prostą, a w chwili ożywienia
+// grubość to 1, więc pierwsza poza odtwarza rysunek co do punktu. Tą samą skórą lustro u gościa
+// rysuje pozę z silnika hosta (D-02).
+// Ruch spoczynkowy to boczna fala wędrująca od głowy do ogona (animation/sway.js) i oddychanie
+// (animation/breathing.js), w tempie życia dopasowanym do wielkości rysunku (E5-03). Szturchnięcie
+// (E6-00) to impuls w punkcie sceny, a w trybie przesuwającym (D-20) także ślizg ruchomej kotwicy:
+// przesuniętej pozy spoczynkowej, do której sprężyny ciągną ciało.
+// Zachowania (K-4, E6-01) sterują ciałem przez pokrętła rig-a — siłę falowania i oddechu oraz własny
+// mnożnik grubości — i przez krok zachowań wołany przed każdym krokiem fizyki; bez nich rig faluje
+// i oddycha pełną siłą, jak spoczywający stworek. Cała grubość ciała ma jedne widełki, a gdy tryb
+// pogrubia ciało, limit zgięcia i zapas od brzegu liczą się dla grubszego (E6-04). Bez DOM (D-16),
+// bez alokacji w klatce:
 // zdeformowane kreski są pisane w miejsce prealokowanych tablic (§4.4).
 
+import { createSkin } from './skin.js';
 import { createBreathing } from './animation/breathing.js';
 import { createSquashStretch } from './animation/squash-stretch.js';
+import { createSway } from './animation/sway.js';
+import { lifeTempo } from './animation/tempo.js';
+import { chooseEyes } from './animation/blinking.js';
 import { CREATURE_CONFIG } from './creature-config.js';
+import { createAnchor } from './physics/anchor.js';
 import { createChainConstraints } from './physics/constraints.js';
+import { createPoke } from './physics/poke.js';
 import { createSpringChain } from './physics/springs.js';
 
 /**
  * @param {import('./creature-parser.js').CreatureDescription} description opis postaci z parsera
  * @param {typeof CREATURE_CONFIG} [config]
  * @returns {{
- *   update: (elapsedMs: number) => number,
+ *   update: (elapsedMs: number, onStep?: (dt: number) => void) => number,
  *   pose: () => void,
  *   locate: (s: number, d: number, target: { x: number, y: number }) => void,
+ *   poke: (x: number, y: number, slop: number, mode?: string) => boolean,
+ *   setBounds: (minX: number, minY: number, maxX: number, maxY: number) => boolean,
  *   time: () => number,
  *   strokes: Array<{ id: number, lineWidth: number, points: Float64Array }>,
+ *   nodes: Float64Array,
+ *   widths: Float64Array,
  *   chain: ReturnType<typeof createSpringChain>,
+ *   controls: { sway: number, breath: number, girth: Float64Array },
+ *   anchor: { kick: (vx: number, vy: number) => boolean, offsetX: () => number, offsetY: () => number,
+ *     velocityX: () => number, velocityY: () => number, moving: () => boolean,
+ *     limits: { lowX: number, highX: number, lowY: number, highY: number } },
  * }} strokes — zdeformowane kreski w kolejności rysowania (points aktualizuje pose());
+ *   nodes, widths — węzły i grubość ciała, z których pose() policzył kreski (tylko do odczytu): poza
+ *   dla lustra u gościa (E6-06, pose.js), który z tych samych dwóch tablic odtwarza te same kreski;
  *   locate — punkt (s, d) na bieżącym łańcuchu (np. środek oka) i lokalny kierunek kręgosłupa,
  *   pisane do target bez alokacji;
+ *   poke — szturchnięcie w punkcie (jednostki rysunku) z zapasem slop wokół sylwetki w rysowanej
+ *   pozie (physics/poke.js, E6-00): true — trafione, impuls w prędkościach łańcucha; tryb 'push'
+ *   dodaje ślizg całego stworka w stronę odepchnięcia (physics/anchor.js, D-20), każdy inny
+ *   to sam odskok i powrót w miejsce, w którym stworek stoi;
+ *   setBounds — widoczna scena w jednostkach rysunku, w której sunie stworek (anchor.js);
  *   time — czas symulacji w sekundach (staje razem z animacją);
- *   chain — kręgosłup: positions/velocities wolno zaburzać (zachowania, testy).
+ *   chain — kręgosłup: positions/velocities wolno zaburzać (zachowania przez widok łańcucha
+ *   z menedżera, testy); restPose pisze tylko kotwica;
+ *   controls — pokrętła dla zachowań (K-4), czytane w każdym kroku fizyki: sway i breath — siła
+ *   falowania i oddechu 0…1 (domyślnie 1), girth — mnożnik grubości ciała w każdym węźle
+ *   (domyślnie 1, w widełkach squash & stretch); wartości spoza zakresu rig przycina, a NaN
+ *   zastępuje domyślnymi; całą grubość (squash & stretch × oddech × girth) trzyma w tych samych
+ *   widełkach, a dla girth ponad 1 zaostrza limit zgięcia i poszerza ramkę tuszu kotwicy;
+ *   anchor — miejsce stworka na scenie dla zachowań (physics/anchor.js, D-20), obiekt zamrożony:
+ *   ślizg (kick, prędkość w jednostkach rysunku/s z limitem), bieżące przesunięcie i prędkość,
+ *   zakres przesunięcia w widocznej scenie (limits, tylko do odczytu).
  */
 export function createRig(description, config = CREATURE_CONFIG) {
   const chain = createSpringChain({
@@ -51,29 +85,34 @@ export function createRig(description, config = CREATURE_CONFIG) {
   // zgina się więc mniej, chudy zostaje giętki; obwód to typowy zasięg tuszu w poprzek osi.
   const girth = inkGirth(description.strokes, config.physics.girthPercentile) / description.axis.length;
   const bendForGirth = (config.physics.maxInkFanning - 1) / (2 * (chain.count - 1) * Math.max(girth, 1e-9));
+  const maxBendAngle = (config.physics.maxBendDegrees * Math.PI) / 180;
   // Twarde limity geometrii po każdym kroku całkowania (E5-04): pasmo długości segmentów,
   // stożek zgięcia, prędkości bez odbicia od ogranicznika, bezpiecznik NaN.
   const constraints = createChainConstraints(chain, {
     stretchTolerance: config.physics.stretchTolerance,
-    maxBend: Math.min((config.physics.maxBendDegrees * Math.PI) / 180, bendForGirth),
+    maxBend: Math.min(maxBendAngle, bendForGirth),
     iterations: config.physics.constraintIterations,
     masses: description.spineMasses,
   });
-  // Grubość ciała w węzłach — kanał, przez który rig mnoży odsunięcie punktów w poprzek osi;
-  // fizyki to nie dotyka. Składają się na nią squash & stretch (E5-05: odpowiedź na rozciąganie
-  // i ściskanie kręgosłupa) oraz oddychanie (E5-06), przeliczane po każdym kroku symulacji.
+  // Ruchoma kotwica (E6-00, D-20): przesunięcie pozy spoczynkowej. Szturchnięty w trybie
+  // przesuwającym stworek sunie po scenie i staje w nowym miejscu w kształcie rysunku; prędkości
+  // i zapas od brzegu względne do osi — jak limit prędkości wyżej.
+  const anchor = createAnchor(chain, description.bounds, {
+    friction: config.anchor.friction,
+    restitution: config.anchor.restitution,
+    maxSpeed: config.anchor.maxSpeedAxes * description.axis.length,
+    stopSpeed: config.anchor.stopSpeedAxes * description.axis.length,
+    margin: config.anchor.edgeMarginAxes * description.axis.length,
+  });
+  const glideSpeed = config.poke.glideSpeedAxes * description.axis.length;
+  // Skóra (skin.js): rysunek przypięty do kręgosłupa i jego deformacja. Rig pisze jej węzły (poza
+  // z fizyki — settlePose niżej) i grubość ciała w węzłach — kanał, przez który mnoży odsunięcie
+  // punktów w poprzek osi; fizyki to nie dotyka. Na grubość składają się squash & stretch (E5-05:
+  // odpowiedź na rozciąganie i ściskanie kręgosłupa), oddychanie (E5-06) i mnożnik zachowania (K-4),
+  // przeliczane po każdym kroku symulacji.
+  const skin = createSkin(description);
   const squashStretch = createSquashStretch(chain, config.squashStretch);
-  const widthScales = new Float64Array(chain.count).fill(1);
-  const segments = chain.count - 1;
-
-  // Prywatne przypięcia obok publicznych kresek: renderer dostaje dokładnie kształt, który
-  // rysuje drawStrokes ({ points, lineWidth }), bez danych fizyki.
-  const pinned = description.strokes.map(({ pins }) => pins);
-  const strokes = description.strokes.map(({ id, lineWidth, points }) => ({
-    id,
-    lineWidth,
-    points: Float64Array.from(points),
-  }));
+  const widthScales = skin.widths;
 
   let accumulator = 0;
   let time = 0;
@@ -83,9 +122,10 @@ export function createRig(description, config = CREATURE_CONFIG) {
   // i ruch rysowany wprost ze stanu fizyki drobno szarpie. Poza liczy się więc z węzłów cofniętych
   // o tę część ostatniego kroku, której czas klatki jeszcze nie dogonił — przesuwa się równo z czasem,
   // a opóźnienie nie przekracza jednego kroku. Zapis wprost do chain.positions widać w pozie od razu.
+  // Węzły pozy to węzły skóry: z nich skóra liczy kreski i punkty (pose, locate).
   const stepStart = new Float64Array(chain.count * 2);
   const stepDelta = new Float64Array(chain.count * 2);
-  const posed = Float64Array.from(chain.positions);
+  const posed = skin.nodes;
 
   /** Węzły, z których liczy się poza: bieżący stan fizyki bez niedogonionej części ostatniego kroku. */
   function settlePose() {
@@ -94,62 +134,86 @@ export function createRig(description, config = CREATURE_CONFIG) {
     for (let i = 0; i < posed.length; i += 1) posed[i] = p[i] - stepDelta[i] * lag;
   }
 
-  // Fala spoczynkowa: cel wychylenia węzła w poprzek osi; siła to sprężyna kotwiczna przesunięta
-  // o ten cel (ta sama sztywność — fizyka zostaje spójna, a amplituda odpowiada ~swayFraction osi).
-  const swayAmplitude = config.idle.swayFraction * description.axis.length;
-  const { normX, normY } = description.axis;
-  // Dynamika spoczynku dopasowana do rysunku (E5-03): mały stworek trzepocze szybciej, duży kołysze
-  // się wolniej (√ stosunku osi odniesienia do osi), a wydłużony faluje wyraźniejszą falą wędrującą
-  // niż okrągły (wydłużoność może być nieskończona — widełki ją ucinają). Wartości w §4.5.
-  const { referenceAxisLength, frequencyScaleMin, frequencyScaleMax } = config.idle;
-  const { referenceElongation, waveScaleMin, waveScaleMax } = config.idle;
-  const frequencyScale = Math.min(
-    frequencyScaleMax,
-    Math.max(frequencyScaleMin, Math.sqrt(referenceAxisLength / description.axis.length)),
-  );
-  const waveScale = Math.min(waveScaleMax, Math.max(waveScaleMin, description.axis.elongation / referenceElongation));
-  // Oddychanie w tym samym tempie życia co falowanie: mały stworek oddycha szybciej (E5-06).
-  const breathing = createBreathing({ masses: description.spineMasses, tempo: frequencyScale }, config.breathing);
-  // Siła falowania to przesunięta kotwica, więc jak każda siła dzieli przez masę węzła (E5-03):
-  // ciężki tułów odpowiada na nią słabiej niż lekki ogon. Współczynniki raz — zero alokacji w kroku.
-  const swayGain = new Float64Array(chain.count);
-  for (let i = 0; i < chain.count; i += 1) {
-    swayGain[i] = config.spine.anchorStiffness / (1 + config.idle.secondAmplitude) / description.spineMasses[i];
-  }
+  // Tempo życia (E5-03): mały stworek trzepocze i oddycha szybciej, duży kołysze się i oddycha wolniej
+  // (animation/tempo.js — tym samym wzorem odkrywca liczy rytm kroków).
+  const tempo = lifeTempo(description.axis.length, config.idle);
+  const sway = createSway(chain, { masses: description.spineMasses, axis: description.axis, tempo }, config);
+  const breathing = createBreathing({ masses: description.spineMasses, tempo }, config.breathing);
+  // Pokrętła ciała dla zachowań (K-4): domyślnie pełne falowanie i oddech oraz grubość z rysunku —
+  // sam rig żyje jak spoczywający stworek. Zachowanie pisze je w swoim kroku, rig czyta w każdym
+  // kroku fizyki i pilnuje zakresów: błąd zachowania nie zatruje pozy ani nie nadmucha ciała.
+  const controls = { sway: 1, breath: 1, girth: new Float64Array(chain.count).fill(1) };
+  const { minScale, maxScale } = config.squashStretch;
 
-  /** Dolicza siłę falowania do prędkości węzłów — wołane przed każdym krokiem fizyki. */
-  function applySway(dt) {
-    if (swayAmplitude === 0) return;
-    const { frequencyHz, secondFrequencyRatio, secondAmplitude, wavePhase, headCalm } = config.idle;
-    const base = 2 * Math.PI * frequencyHz * frequencyScale * time;
-    const second = base * secondFrequencyRatio;
-    const phase = wavePhase * waveScale;
-    const v = chain.velocities;
-    for (let i = 0; i < chain.count; i += 1) {
-      const wave =
-        Math.sin(base + phase * i) + secondAmplitude * Math.sin(second + phase * secondFrequencyRatio * i);
-      // Głowa spokojniejsza od ogona: wychylenie rośnie wzdłuż ciała.
-      const target = swayAmplitude * (headCalm + ((1 - headCalm) * i) / segments) * wave;
-      v[2 * i] += normX * target * swayGain[i] * dt;
-      v[2 * i + 1] += normY * target * swayGain[i] * dt;
+  // Wspólny limit grubości (E6-04). Widełki squash & stretch obowiązują całą grubość ciała — squash ×
+  // oddech × mnożnik trybu — a nie tylko każdy czynnik z osobna: iloczyn sięgał 2,2 rysunku. Limit
+  // zgięcia i zapas od brzegu dobrano dla ciała z rysunku (testy etapu 5, E6-00), więc gdy tryb
+  // pogrubia ciało, rig liczy je dla grubszego: zgięcie maleje odwrotnie do mnożnika (tusz na brzegu
+  // rozciąga się przy zgięciu proporcjonalnie do odsunięcia od osi), a ramka tuszu kotwicy rośnie
+  // o tusz odsunięty dalej w poprzek osi, w każdą stronę osobno. Liczy się największy mnożnik wzdłuż
+  // ciała i tylko ponad 1 — chudszy tryb zostawia limity rysunku. Pomiar E6-04 przy mnożniku 1,45:
+  // rozciąg tuszu w serii kopnięć ×7,9 → ×4,7, tusz za sceną w serii stuknięć w ścianę 34% → 0% osi.
+  // Zasięg tuszu w poprzek osi, rzutowany na osie sceny: o tyle na jednostkę mnożnika ponad 1
+  // przesuwa się najdalszy tusz po każdej stronie.
+  let reachLowX = 0;
+  let reachHighX = 0;
+  let reachLowY = 0;
+  let reachHighY = 0;
+  for (const { pins } of description.strokes) {
+    for (let i = 1; i < pins.length; i += 2) {
+      const shiftX = pins[i] * description.axis.normX;
+      const shiftY = pins[i] * description.axis.normY;
+      if (-shiftX > reachLowX) reachLowX = -shiftX;
+      if (shiftX > reachHighX) reachHighX = shiftX;
+      if (-shiftY > reachLowY) reachLowY = -shiftY;
+      if (shiftY > reachHighY) reachHighY = shiftY;
     }
+  }
+  let fittedGirth = 1; // mnożnik trybu, dla którego liczone są bieżące limity
+
+  /** Limit zgięcia i ramka tuszu kotwicy dla największego mnożnika grubości trybu, gdy się zmienił. */
+  function fitGirth() {
+    let widest = 1;
+    for (let i = 0; i < chain.count; i += 1) {
+      const scale = within(controls.girth[i], minScale, maxScale, 1);
+      if (scale > widest) widest = scale;
+    }
+    if (widest === fittedGirth) return;
+    fittedGirth = widest;
+    constraints.setMaxBend(Math.min(maxBendAngle, bendForGirth / widest));
+    const extra = widest - 1;
+    const { bounds } = description;
+    anchor.setFrame(
+      bounds.minX - extra * reachLowX,
+      bounds.minY - extra * reachLowY,
+      bounds.maxX + extra * reachHighX,
+      bounds.maxY + extra * reachHighY,
+    );
   }
 
   /**
    * Przesuwa fizykę o miniony czas: stały krok, reszta czeka w akumulatorze.
    * @param {number} elapsedMs czas od poprzedniej klatki; skok ponad limit jest przycinany,
-   *   żeby powrót z nieaktywnej karty nie nadrabiał minut jednym razem (§4.4)
+   *   żeby powrót z nieaktywnej karty nie nadrabiał minut jednym razem (§4.4); wartość ujemna
+   *   albo NaN to zero — NaN w akumulatorze zatrzymałby fizykę na zawsze
+   * @param {(dt: number) => void} [onStep] krok zachowań (K-4), wołany przed każdym krokiem fizyki
+   *   z jego długością w sekundach: siły i pokrętła ustawione w nim działają już w tym kroku
    * @returns {number} liczba węzłów, które w tej klatce naprawił bezpiecznik wartości
    *   nieskończonych (zwykle zero) — wołający wpisuje to do dziennika
    */
-  function update(elapsedMs) {
+  function update(elapsedMs, onStep) {
     const { stepMs, maxFrameDeltaMs } = config.physics;
-    accumulator += Math.min(Math.max(elapsedMs, 0), maxFrameDeltaMs);
+    accumulator += elapsedMs > 0 ? Math.min(elapsedMs, maxFrameDeltaMs) : 0;
     const dt = stepMs / 1000;
     let repaired = 0;
     while (accumulator >= stepMs) {
       stepStart.set(chain.positions);
-      applySway(dt);
+      if (onStep) onStep(dt);
+      // Limity dla grubości, którą tryb właśnie ustawił — działają już w tym kroku.
+      fitGirth();
+      // Kotwica przed krokiem: sprężyny ciągną ciało już do miejsca, do którego właśnie sunie.
+      anchor.step(dt);
+      sway.apply(dt, time, within(controls.sway, 0, 1, 1));
       chain.step(dt);
       repaired += constraints.apply();
       // Przesunięcie węzłów w tym kroku — do wygładzenia pozy; wartość nieskończona (stan zatruty
@@ -160,103 +224,28 @@ export function createRig(description, config = CREATURE_CONFIG) {
       }
       squashStretch.update(dt);
       breathing.update(dt);
-      for (let i = 0; i < chain.count; i += 1) widthScales[i] = squashStretch.scales[i] * breathing.scales[i];
+      // Grubość ciała: squash & stretch × oddech (jego część ponad rysunek razy pokrętło) × mnożnik
+      // zachowania, razem w widełkach squash & stretch (wspólny limit, E6-04). Przy pokrętłach
+      // domyślnych to squash & stretch × oddech — mnożenie przez 1 niczego nie zmienia, a widełki
+      // tną najwyżej skrajne przestrzelenie squash & stretch na szczycie wdechu.
+      const breath = within(controls.breath, 0, 1, 1);
+      for (let i = 0; i < chain.count; i += 1) {
+        const scale =
+          squashStretch.scales[i] *
+          (1 + (breathing.scales[i] - 1) * breath) *
+          within(controls.girth[i], minScale, maxScale, 1);
+        widthScales[i] = within(scale, minScale, maxScale, 1);
+      }
       time += dt;
       accumulator -= stepMs;
     }
     return repaired;
   }
 
-  // Wynik placePoint — zmienne zamiast obiektu, żeby klatka niczego nie tworzyła (§4.4):
-  // położenie punktu i jednostkowa styczna kręgosłupa w tym miejscu (kierunek głowa→ogon).
-  let placedX = 0;
-  let placedY = 0;
-  let placedDirX = 0;
-  let placedDirY = 0;
-
-  // Styczna węzła do ramki Hermite'a: połówkowa różnica sąsiadów (Catmull–Rom), na końcach
-  // jednostronna. Wynik w tangentX/tangentY — bez alokacji w klatce (§4.4).
-  let tangentX = 0;
-  let tangentY = 0;
-  function nodeTangent(i) {
-    const p = posed;
-    const prev = i > 0 ? i - 1 : i;
-    const next = i < segments ? i + 1 : i;
-    const scale = next - prev === 2 ? 0.5 : 1;
-    tangentX = (p[2 * next] - p[2 * prev]) * scale;
-    tangentY = (p[2 * next + 1] - p[2 * prev + 1]) * scale;
-  }
-
-  /**
-   * Punkt (s, d) na bieżącym (zgiętym) łańcuchu — wynik w placedX/placedY. Pozycja i styczna
-   * pochodzą z krzywej Hermite'a przez węzły (E5-02): ramka jest ciągła wzdłuż całego ciała,
-   * więc punkt odsunięty o d nie skacze na granicach segmentów — stara ramka odcinkowa skakała
-   * tam o 2·|d|·sin(Δθ/2) i fałdowała tusz po wewnętrznej stronie łuku (pomiar E5-01).
-   * Na prostym kręgosłupie krzywa redukuje się do prostej (liniowa precyzja Catmulla-Roma).
-   */
-  function placePoint(s, d) {
-    const p = posed;
-    // Położenie wzdłuż osi → odcinek łańcucha i ułamek na nim (s=1 trafia w koniec ostatniego).
-    const t = s * segments;
-    let j = Math.floor(t);
-    if (j > segments - 1) j = segments - 1;
-    const f = t - j;
-    const ax = p[2 * j];
-    const ay = p[2 * j + 1];
-    const bx = p[2 * j + 2];
-    const by = p[2 * j + 3];
-    nodeTangent(j);
-    const m0x = tangentX;
-    const m0y = tangentY;
-    nodeTangent(j + 1);
-    const m1x = tangentX;
-    const m1y = tangentY;
-    // Baza Hermite'a: pozycja na krzywej…
-    const f2 = f * f;
-    const f3 = f2 * f;
-    const h00 = 2 * f3 - 3 * f2 + 1;
-    const h10 = f3 - 2 * f2 + f;
-    const h01 = -2 * f3 + 3 * f2;
-    const h11 = f3 - f2;
-    const cx = h00 * ax + h10 * m0x + h01 * bx + h11 * m1x;
-    const cy = h00 * ay + h10 * m0y + h01 * by + h11 * m1y;
-    // …i styczna z pochodnej — z niej ciągła normalna dla odsunięcia w poprzek.
-    const d00 = 6 * f2 - 6 * f;
-    const d10 = 3 * f2 - 4 * f + 1;
-    const d11 = 3 * f2 - 2 * f;
-    let tx = d00 * (ax - bx) + d10 * m0x + d11 * m1x;
-    let ty = d00 * (ay - by) + d10 * m0y + d11 * m1y;
-    const length = Math.hypot(tx, ty);
-    if (length > 1e-9) {
-      tx /= length;
-      ty /= length;
-    } else {
-      // Styczna chwilowo zerowa (skrajne zaburzenie): kierunek z osi spoczynkowej.
-      tx = description.axis.dirX;
-      ty = description.axis.dirY;
-    }
-    // Odsunięcie w poprzek osi razy grubość ciała w tym miejscu (squash & stretch i oddychanie),
-    // liniowo między węzłami; w chwili ożywienia skala to dokładnie 1, więc pierwsza poza
-    // odtwarza rysunek co do punktu.
-    const across = d * (widthScales[j] + (widthScales[j + 1] - widthScales[j]) * f);
-    placedX = cx - ty * across;
-    placedY = cy + tx * across;
-    placedDirX = tx;
-    placedDirY = ty;
-  }
-
   /** Przelicza zdeformowane punkty kresek z bieżącego kształtu kręgosłupa (raz na klatkę). */
   function pose() {
     settlePose();
-    for (let s = 0; s < strokes.length; s += 1) {
-      const pins = pinned[s];
-      const out = strokes[s].points;
-      for (let i = 0; i < pins.length; i += 2) {
-        placePoint(pins[i], pins[i + 1]);
-        out[i] = placedX;
-        out[i + 1] = placedY;
-      }
-    }
+    skin.pose();
   }
 
   /**
@@ -270,16 +259,83 @@ export function createRig(description, config = CREATURE_CONFIG) {
    */
   function locate(s, d, target) {
     settlePose();
-    placePoint(s, d);
-    target.x = placedX;
-    target.y = placedY;
-    target.dirX = placedDirX;
-    target.dirY = placedDirY;
+    skin.locate(s, d, target);
+  }
+
+  // Szturchnięcie (E6-00): sylwetkę do trafienia rozkłada ta sama funkcja co tusz (locate —
+  // bieżąca rysowana poza i grubość ciała), więc stuknięcie w widoczny rysunek trafia także
+  // w zgiętym, ruszającym się ciele; zasięg impulsu wzdłuż ciała rośnie z obwodem — jak limit
+  // zgięcia wyżej. Dorysowane oczy (rysunek bez oczu) należą do sylwetki jak tusz: u chudego
+  // stworka leżą poza nim, a to najbardziej oczywisty cel dla palca. Wpisane jako punkty brzegu
+  // koła, gęściej niż pasma sylwetki, z zerową grubością kreski — grubość wydłużałaby sylwetkę
+  // za głową i ogonem.
+  const targets = [...description.strokes];
+  for (const eye of chooseEyes(description, config)) {
+    if (eye.strokeIndex >= 0) continue;
+    const pins = [];
+    for (let k = -4; k <= 4; k += 1) {
+      const s = eye.s + (k / 4) * (eye.radius / description.axis.length);
+      const half = eye.radius * Math.sqrt(1 - (k / 4) ** 2);
+      if (s >= 0 && s <= 1) pins.push(s, eye.d - half, s, eye.d + half);
+    }
+    targets.push({ pins, lineWidth: 0 });
+  }
+  const poker = createPoke(
+    chain,
+    {
+      strokes: targets,
+      masses: description.spineMasses,
+      axisLength: description.axis.length,
+      girth,
+      place: locate,
+    },
+    config.poke,
+  );
+
+  /** Szturchnięcie; w trybie 'push' cały stworek dostaje też ślizg w stronę odepchnięcia (D-20). */
+  function poke(x, y, slop, mode) {
+    if (!poker.poke(x, y, slop)) return false;
+    if (mode === 'push') anchor.kick(poker.push[0] * glideSpeed, poker.push[1] * glideSpeed);
+    return true;
   }
 
   pose(); // kreski gotowe od pierwszej klatki — w spoczynku są dokładnie rysunkiem
 
-  return { update, pose, locate, time: () => time, strokes, chain };
+  // Miejsce stworka na scenie dla zachowań (K-4): ślizg kotwicy i jego odczyt — bez kroku i granic,
+  // którymi rządzi rig i silnik. Zamrożone: tryb nie podmieni sobie metody.
+  const place = Object.freeze({
+    kick: anchor.kick,
+    offsetX: anchor.offsetX,
+    offsetY: anchor.offsetY,
+    velocityX: anchor.velocityX,
+    velocityY: anchor.velocityY,
+    moving: anchor.moving,
+    limits: anchor.limits,
+  });
+
+  return {
+    update,
+    pose,
+    locate,
+    poke,
+    setBounds: anchor.setBounds,
+    time: () => time,
+    strokes: skin.strokes,
+    nodes: skin.nodes,
+    widths: skin.widths,
+    chain,
+    controls,
+    anchor: place,
+  };
+}
+
+/**
+ * Wartość w widełkach [low, high]; NaN (błąd w pokrętle) daje wartość domyślną.
+ * @param {number} value @param {number} low @param {number} high @param {number} fallback
+ */
+function within(value, low, high, fallback) {
+  if (value >= low) return value <= high ? value : high;
+  return value < low ? low : fallback;
 }
 
 /**

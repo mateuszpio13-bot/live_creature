@@ -34,6 +34,7 @@ const {
   heartbeatTimeoutMs,
   reconnectDelaysMs,
   reconnectWindowMs,
+  sendHighWaterBytes,
 } = APP_CONFIG.network;
 // Tyle pulsów z rzędu bez żadnej ramki znaczy zerwanie — cisza trwa wtedy co najmniej heartbeatTimeoutMs.
 const SILENT_BEATS_LIMIT = Math.ceil(heartbeatTimeoutMs / heartbeatIntervalMs);
@@ -47,9 +48,13 @@ function logFailure(failure) {
 
 /**
  * @typedef {{ type: 'state', state: string, error: string | null, roomCode: string | null }
- *   | { type: 'message', message: { type: string, guestId: string, [field: string]: unknown } }} SessionEvent
+ *   | { type: 'message', message: { type: string, guestId: string, [field: string]: unknown } }
+ *   | { type: 'welcome', guestId: string }} SessionEvent
  *   `state` — po każdej zmianie stanu; `error` — kod błędu przy stanie `error` (kody z peer-manager.js
  *   i te z opisów sesji poniżej). `message` — wiadomość od drugiej strony poza powitaniem i pożegnaniem.
+ *   `welcome` (tylko sesja hosta, E6-06) — host przyjął gościa, także tego samego ponownie (odświeżenie
+ *   strony, powrót po zerwaniu), gdy stan zostaje `connected`: gość zaczyna od zera, więc aplikacja wysyła mu
+ *   pełny stan, np. stworka.
  */
 
 // Wielu odbiorców; błąd jednego nie zatrzymuje pozostałych ani obsługi sieci.
@@ -323,6 +328,8 @@ export function createHostSession({ drawing, roomCode: previousCode = null, open
       previous?.link.close();
       sendOver(link, { type: 'welcome', guestId: acceptedId });
       refreshState();
+      // Po stanie: słuchacz, który od razu wyśle gościowi pełny stan, widzi już pokój z gościem.
+      subscribers.emit({ type: 'welcome', guestId: acceptedId });
     }
 
     function handleMessage(message) {
@@ -451,6 +458,18 @@ export function createHostSession({ drawing, roomCode: previousCode = null, open
      * @returns {boolean} false, gdy gościa nie ma albo połączenie jest zamknięte
      */
     send: sendToGuest,
+
+    /**
+     * Wysyła wiadomość, która za chwilę i tak się zdezaktualizuje (poza stworka, E6-06), tylko gdy łącze
+     * nadąża: przy zatkanym kanale (w buforze ponad `sendHighWaterBytes`) wiadomość przepada, zamiast
+     * wydłużać kolejkę — następna zastąpi ją świeższą. `guestId` dopisuje sesja.
+     * @param {{ type: string, [field: string]: unknown }} message
+     * @returns {boolean} false, gdy gościa nie ma, połączenie jest zamknięte albo łącze nie nadąża
+     */
+    sendLatest(message) {
+      if (!guest || isOver() || guest.link.bufferedAmount() > sendHighWaterBytes) return false;
+      return sendToGuest(message);
+    },
 
     /**
      * Sygnał, że warto spróbować teraz (powrót sieci, powrót na kartę): pokój bez serwera rejestruje się
@@ -655,6 +674,18 @@ export function createGuestSession({ guestId = createGuestId(), drawing, openPee
       return sendOver(link, { ...message, guestId });
     },
 
+    /**
+     * Wysyła wiadomość, która za chwilę i tak się zdezaktualizuje (punkt palca na lustrze, E6-07), tylko gdy
+     * łącze nadąża — jak `sendLatest` sesji hosta: przy zatkanym kanale wiadomość przepada, zamiast wydłużać
+     * kolejkę przed kreskami rysunku. `guestId` dopisuje sesja.
+     * @param {{ type: string, [field: string]: unknown }} message
+     * @returns {boolean} false przed powitaniem, po rozłączeniu i gdy łącze nie nadąża
+     */
+    sendLatest(message) {
+      if (state !== 'connected' || link.bufferedAmount() > sendHighWaterBytes) return false;
+      return sendOver(link, { ...message, guestId });
+    },
+
     /** Opuszcza pokój: host dostaje pożegnanie, a połączenie znika chwilę później. */
     close() {
       if (isOver()) return;
@@ -784,6 +815,27 @@ export function createGuestConnection({ guestId = createGuestId(), drawing, open
       if (state !== 'idle') throw new Error('Połączenie gościa dołącza tylko raz.');
       roomCode = code;
       attempt();
+    },
+
+    /**
+     * Wysyła wiadomość do hosta przez bieżącą sesję (polecenia gościa ze sterami, E6-07); `guestId` dopisuje
+     * sesja. W przerwie wiadomość przepada, a nie czeka na ponowne połączenie: po powitaniu gość zaczyna
+     * bez sterów (D-21), więc zaległe polecenie byłoby już nie na miejscu.
+     * @param {{ type: string, [field: string]: unknown }} message
+     * @returns {boolean} false, gdy nie ma połączenia z hostem
+     */
+    send(message) {
+      return session?.send(message) ?? false;
+    },
+
+    /**
+     * Jak `send`, ale wiadomość przepada też, gdy łącze nie nadąża (sendLatest sesji gościa) — dla tego,
+     * co za chwilę zastąpi świeższe (punkt palca).
+     * @param {{ type: string, [field: string]: unknown }} message
+     * @returns {boolean}
+     */
+    sendLatest(message) {
+      return session?.sendLatest(message) ?? false;
     },
 
     /** Ręczne „Spróbuj ponownie” lub „Połącz ponownie”: próba od razu, a po wcześniejszym połączeniu — nowa seria. */

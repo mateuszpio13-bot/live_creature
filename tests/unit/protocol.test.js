@@ -36,6 +36,21 @@ const SMALL_DRAWING = {
   ],
 };
 
+// Stworek hosta dla lustra u gościa (E6-06, K-3 wersja 5): szkielet do SMALL_DRAWING (oko — kreska 1) i poza.
+const SKELETON = {
+  spine: [500, 200, 500, 450, 500, 700, 500, 950],
+  eyes: [{ strokeIndex: 1, s: 0.05, d: -100, radius: 6, pupils: [], inner: 0, pupilRadius: 0 }],
+};
+const POSE = {
+  number: 3,
+  time: 123456.7,
+  spine: [512.3, 210.1, 505, 455.5, 498.2, 702, 490.1, 951.4],
+  girth: [1, 1.0523, 0.9871, 1],
+  open: 0.35,
+  look: [0.6, -0.8],
+  frame: [-216.7, 0, 1433.3, 1833.3],
+};
+
 // Po jednym przykładzie każdego typu, z nadawcą, który może go wysłać.
 const SAMPLES = [
   ['guest', { type: 'hello', guestId: GUEST_ID }],
@@ -53,7 +68,19 @@ const SAMPLES = [
   ['host', { type: 'snapshot-request', guestId: GUEST_ID }],
   ['guest', { type: 'ping', guestId: GUEST_ID, seq: 0 }],
   ['host', { type: 'pong', guestId: GUEST_ID, seq: 41 }],
-  ['host', { type: 'creature', guestId: GUEST_ID, alive: true }],
+  ['host', { type: 'creature', guestId: GUEST_ID, alive: true }], // bez numeru (host sprzed E6-06)
+  ['host', { type: 'creature', guestId: GUEST_ID, alive: false }],
+  ['host', { type: 'creature', guestId: GUEST_ID, alive: true, number: 3, behavior: 'party' }], // zmiana trybu
+  ['host', { type: 'creature', guestId: GUEST_ID, alive: true, number: 3, behavior: 'idle', drawing: SMALL_DRAWING, skeleton: SKELETON }],
+  ['host', { type: 'pose', guestId: GUEST_ID, ...POSE }],
+  // Stery gościa (E6-07): oddanie i odebranie sterów, polecenia gościa w jednostkach rysunku.
+  ['host', { type: 'control', guestId: GUEST_ID, granted: true }],
+  ['host', { type: 'control', guestId: GUEST_ID, granted: false }],
+  ['guest', { type: 'behavior-request', guestId: GUEST_ID, name: 'follow' }],
+  ['guest', { type: 'poke', guestId: GUEST_ID, x: -216.5, y: 1900.2, mode: 'push', reach: 53.3, seenAt: 123456.7 }],
+  ['guest', { type: 'poke', guestId: GUEST_ID, x: 500, y: 400, mode: 'spring', reach: 0, seenAt: 0 }],
+  ['guest', { type: 'point', guestId: GUEST_ID, x: 512.3, y: -40 }],
+  ['guest', { type: 'point', guestId: GUEST_ID }], // palec zszedł z lustra
 ];
 
 test('identyfikator gościa: losowy, poprawny i niepowtarzalny', () => {
@@ -117,6 +144,36 @@ test('błędna wiadomość własna to błąd programu: wysyłanie rzuca TypeErro
     { type: 'snapshot', guestId: GUEST_ID, drawing: { ...SMALL_DRAWING, version: 2 } },
     { type: 'creature', guestId: GUEST_ID, alive: 1 },
     { type: 'ping', guestId: GUEST_ID, seq: -1 },
+    // Stworek (E6-06): pola i całość pełnego stanu.
+    { type: 'creature', guestId: GUEST_ID, alive: true, number: 0 },
+    { type: 'creature', guestId: GUEST_ID, alive: true, number: 1.5 },
+    { type: 'creature', guestId: GUEST_ID, alive: true, number: 1, behavior: 'Party' },
+    { type: 'creature', guestId: GUEST_ID, alive: true, number: 1, behavior: 'a'.repeat(33) },
+    { type: 'creature', guestId: GUEST_ID, alive: true, number: 1, drawing: SMALL_DRAWING },
+    { type: 'creature', guestId: GUEST_ID, alive: true, number: 1, skeleton: SKELETON },
+    { type: 'creature', guestId: GUEST_ID, alive: false, number: 1, drawing: SMALL_DRAWING, skeleton: SKELETON },
+    { type: 'creature', guestId: GUEST_ID, alive: true, drawing: SMALL_DRAWING, skeleton: SKELETON },
+    { type: 'creature', guestId: GUEST_ID, alive: true, number: 1, drawing: { ...SMALL_DRAWING, strokes: [] }, skeleton: { ...SKELETON, eyes: [] } },
+    { type: 'creature', guestId: GUEST_ID, alive: true, number: 1, drawing: SMALL_DRAWING, skeleton: { ...SKELETON, eyes: [{ ...SKELETON.eyes[0], strokeIndex: 2 }] } },
+    { type: 'creature', guestId: GUEST_ID, alive: true, number: 1, drawing: SMALL_DRAWING, skeleton: { ...SKELETON, eyes: [{ ...SKELETON.eyes[0], pupils: [0, 2] }] } },
+    { type: 'creature', guestId: GUEST_ID, alive: true, number: 1, drawing: SMALL_DRAWING, skeleton: { ...SKELETON, spine: [500, 200, 500] } },
+    { type: 'pose', guestId: GUEST_ID, ...POSE, girth: [1, 1, 1] },
+    { type: 'pose', guestId: GUEST_ID, ...POSE, number: undefined },
+    { type: 'pose', guestId: GUEST_ID, ...POSE, open: 1.5 },
+    { type: 'pose', guestId: GUEST_ID, ...POSE, frame: [0, 0, 0, 100] },
+    // Stery gościa (E6-07).
+    { type: 'control', guestId: GUEST_ID },
+    { type: 'control', guestId: GUEST_ID, granted: 'true' },
+    { type: 'behavior-request', guestId: GUEST_ID },
+    { type: 'behavior-request', guestId: GUEST_ID, name: 'Follow' },
+    { type: 'poke', guestId: GUEST_ID, x: 1, y: 1, mode: 'kick', reach: 10, seenAt: 5 },
+    { type: 'poke', guestId: GUEST_ID, x: 1, y: 1, mode: 'push', seenAt: 5 },
+    { type: 'poke', guestId: GUEST_ID, x: 1, y: 1, mode: 'push', reach: -1, seenAt: 5 },
+    { type: 'poke', guestId: GUEST_ID, x: Number.POSITIVE_INFINITY, y: 1, mode: 'push', reach: 10, seenAt: 5 },
+    { type: 'poke', guestId: GUEST_ID, x: 1, y: 1, mode: 'push', reach: 10 },
+    { type: 'poke', guestId: GUEST_ID, x: 1, y: 1, mode: 'push', reach: 10, seenAt: -1 },
+    { type: 'point', guestId: GUEST_ID, x: 5 },
+    { type: 'point', guestId: GUEST_ID, x: 5, y: Number.NaN },
   ];
   for (const message of bad) assert.throws(() => encodeMessage(message), TypeError, JSON.stringify(message));
 });
@@ -202,6 +259,87 @@ test('odebrana wiadomość ma tylko znane pola, a JSON nie podmienia prototypów
   assert.deepEqual(JSON.parse(encodeMessage({ type: 'snapshot', guestId: GUEST_ID, drawing })[0]).drawing, snapshot.message.drawing);
 });
 
+test('stworek z sieci (E6-06): pola szkieletu i pozy sprawdzone co do liczby, a pełny stan — w całości', () => {
+  const decoder = guestSide();
+  const creature = (fields) => frame({ type: 'creature', alive: true, number: 2, drawing: SMALL_DRAWING, skeleton: SKELETON, ...fields });
+  const eye = (fields) => ({ ...SKELETON, eyes: [{ ...SKELETON.eyes[0], ...fields }] });
+  const pose = (fields) => frame({ type: 'pose', ...POSE, ...fields });
+  const cases = [
+    [creature({ skeleton: undefined }), 'migawka i szkielet idą razem'],
+    [creature({ alive: false }), 'migawka tylko z żywym stworkiem'],
+    [creature({ drawing: { ...SMALL_DRAWING, strokes: [] }, skeleton: { ...SKELETON, eyes: [] } }), 'stworek z pustego rysunku'],
+    [creature({ skeleton: eye({ strokeIndex: 5 }) }), 'oko spoza kresek migawki'],
+    [creature({ skeleton: eye({ s: 1.2 }) }), 'nieprawidłowe oko'],
+    [creature({ skeleton: eye({ radius: 0 }) }), 'nieprawidłowe oko'],
+    [creature({ skeleton: eye({ d: '5' }) }), 'nieprawidłowe oko'],
+    [creature({ skeleton: eye({ pupils: [1, , 0] }) }), 'nieprawidłowe oko'], // eslint-disable-line no-sparse-arrays
+    [creature({ skeleton: eye({ inner: -1 }) }), 'nieprawidłowe oko'],
+    [creature({ skeleton: { ...SKELETON, eyes: Array(17).fill(SKELETON.eyes[0]) } }), 'nieprawidłowa lista oczu'],
+    [creature({ skeleton: { ...SKELETON, spine: [...SKELETON.spine.slice(0, 7), null] } }), 'nieprawidłowy kręgosłup'],
+    [creature({ skeleton: { ...SKELETON, spine: Array(130).fill(1) } }), 'nieprawidłowy kręgosłup'],
+    [creature({ skeleton: [] }), 'oczekiwano obiektu'],
+    [creature({ behavior: 'tańczy' }), 'nieprawidłowa nazwa zachowania'],
+    [pose({ number: undefined }), 'nieprawidłowy numer stworka'],
+    [pose({ time: -1 }), 'nieprawidłowy czas'],
+    [pose({ time: '5' }), 'nieprawidłowy czas'],
+    [pose({ spine: [...POSE.spine.slice(0, 7), 1e7] }), 'nieprawidłowy kręgosłup'],
+    [pose({ spine: POSE.spine.slice(0, 7) }), 'nieprawidłowy kręgosłup'],
+    [pose({ girth: [1, 0, 1, 1] }), 'nieprawidłowa grubość ciała'],
+    [pose({ girth: [1, 1, 1] }), 'grubość nie pasuje do kręgosłupa'],
+    [pose({ open: -0.1 }), 'oczekiwano liczby 0…1'],
+    [pose({ look: [0.5, 1.1] }), 'nieprawidłowe spojrzenie'],
+    [pose({ look: [0.5] }), 'nieprawidłowe spojrzenie'],
+    [pose({ frame: [0, 0, 100, -1] }), 'nieprawidłowy kadr'],
+    [pose({ frame: [0, 0, 100] }), 'nieprawidłowy kadr'],
+  ];
+  for (const [input, problem] of cases) {
+    const result = decoder.decode(input);
+    assert.equal(result.error, 'bad-payload', input.slice(0, 120));
+    assert.ok(result.detail.includes(problem), `${result.detail} — oczekiwano: ${problem}`);
+  }
+  // Tylko pola szkieletu i oka idą dalej; obce dodatki przepadają.
+  const extra = { ...SKELETON, note: 'x', eyes: [{ ...SKELETON.eyes[0], color: 'red' }] };
+  const decoded = decoder.decode(creature({ skeleton: extra }));
+  assert.deepEqual(decoded.message.skeleton, SKELETON);
+  // Poza hosta mieści się w jednej małej ramce: kilkanaście na sekundę nie zatka łącza.
+  const spine = Array.from({ length: 14 }, (_, i) => -1234.5 - i * 101.3);
+  const girth = Array.from({ length: 7 }, (_, i) => 0.8765 + i * 0.0123);
+  const big = { ...POSE, number: 99_999, time: 98_765_432.1, spine, girth, open: 0.123, look: [-0.765, 0.643], frame: [-1234.5, -987.6, 3456.7, 2345.6] };
+  const [text] = encodeMessage({ type: 'pose', guestId: GUEST_ID, ...big });
+  assert.ok(text.length < 450, `poza: ${text.length} B`);
+  assert.deepEqual(decoder.decode(text), { status: 'message', message: { type: 'pose', guestId: GUEST_ID, ...big } });
+});
+
+test('stery gościa z sieci (E6-07): polecenia sprawdzone co do pola, a punkt palca — w całości', () => {
+  const decoder = hostSide();
+  const poke = (fields) => frame({ type: 'poke', x: 500, y: 400, mode: 'push', reach: 40, seenAt: 9876.5, ...fields });
+  const point = (fields) => frame({ type: 'point', ...fields });
+  const cases = [
+    [poke({ x: 1e7 }), 'x: nieprawidłowa współrzędna sceny'],
+    [poke({ y: '400' }), 'y: nieprawidłowa współrzędna sceny'],
+    [poke({ mode: 'kick' }), 'mode: nieznana wartość'],
+    [poke({ mode: undefined }), 'mode: nieznana wartość'],
+    [poke({ reach: -0.5 }), 'reach: nieprawidłowy zasięg'],
+    [poke({ reach: null }), 'reach: nieprawidłowy zasięg'],
+    [poke({ seenAt: undefined }), 'seenAt: nieprawidłowy czas'],
+    [poke({ seenAt: '9876' }), 'seenAt: nieprawidłowy czas'],
+    [point({ x: 5 }), 'x i y idą razem'],
+    [point({ y: 5 }), 'x i y idą razem'],
+    [point({ x: 5, y: null }), 'y: nieprawidłowa współrzędna sceny'],
+    [frame({ type: 'behavior-request', name: 'tańczy' }), 'name: nieprawidłowa nazwa zachowania'],
+    [frame({ type: 'behavior-request' }), 'name: nieprawidłowa nazwa zachowania'],
+  ];
+  for (const [input, problem] of cases) {
+    const result = decoder.decode(input);
+    assert.equal(result.error, 'bad-payload', input);
+    assert.ok(result.detail.includes(problem), `${result.detail} — oczekiwano: ${problem}`);
+  }
+  assert.equal(guestSide().decode(frame({ type: 'control', granted: 'yes' })).detail, 'control — granted: oczekiwano true albo false');
+  // Punkt palca to mała ramka: raz na klatkę nie zatka łącza.
+  const [text] = encodeMessage({ type: 'point', guestId: 'z'.repeat(32), x: -123456.7, y: 98765.4 });
+  assert.ok(text.length < 120, `punkt: ${text.length} B`);
+});
+
 // Największy rysunek w limitach K-1: najwięcej kresek i punktów, najdłuższe liczby, identyfikatory, grubości i role.
 function largestDrawing() {
   const width = shortSide * maxAspect;
@@ -229,6 +367,29 @@ test('migawka maksymalnego rozmiaru idzie w częściach mieszczących się w ram
   for (const item of frames) assert.ok(item.length <= maxFrameBytes, `ramka ${item.length}`);
   t.diagnostic(`${frames.length} ramek, największa ${Math.max(...frames.map((item) => item.length))} znaków`);
   assert.deepEqual(decodeAll(hostSide(), frames), { status: 'message', message });
+});
+
+test('pełny stan stworka z największym rysunkiem: w częściach, w limicie wiadomości, bez zmian (E6-06)', (t) => {
+  const drawing = largestDrawing();
+  const skeleton = {
+    spine: Array.from({ length: 2 * 64 }, (_, i) => -123456.789 - i),
+    eyes: Array.from({ length: 16 }, (_, i) => ({
+      strokeIndex: i,
+      s: 0.123456789,
+      d: -98765.4321,
+      radius: 1234.5678,
+      pupils: Array.from({ length: 16 }, (_, k) => 999 - k),
+      inner: 1234.5678,
+      pupilRadius: 123.456,
+    })),
+  };
+  const message = { type: 'creature', guestId: 'z'.repeat(32), alive: true, number: Number.MAX_SAFE_INTEGER, behavior: 'b'.repeat(32), drawing, skeleton };
+  const size = JSON.stringify({ protocol: PROTOCOL_VERSION, ...message }).length;
+  t.diagnostic(`największy pełny stan stworka: ${(size / 1024).toFixed(1)} KiB`);
+  assert.ok(size <= maxMessageBytes, `${size}`);
+  const frames = encodeMessage(message);
+  for (const item of frames) assert.ok(item.length <= maxFrameBytes);
+  assert.deepEqual(decodeAll(guestSide(), frames), { status: 'message', message });
 });
 
 test('migawka z prawdziwego modelu: host wczytuje dokładnie rysunek gościa', () => {

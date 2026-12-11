@@ -1,5 +1,7 @@
 /* Widok gościa: pasek statusu u góry, pod nim kartka o proporcjach rysunku, wpisana w resztę ekranu,
-   oraz pióro i przyciski poprawiania (w pionie pod kartką, w poziomie w pasku u góry). */
+   oraz pióro i przyciski poprawiania (w pionie pod kartką, w poziomie w pasku u góry). Po OŻYW u hosta
+   w miejscu kartki stoi lustro stworka, a w miejscu narzędzi — „Rysuj dalej”; przy sterach od hosta
+   (E6-07) przy lustrze stoją przyciski zachowań i szturchnięcia. */
 
 /* Odświeżenie przeciągnięciem w dół przerwałoby kreskę i połączenie z pokojem (rysunek przetrwa w pamięci
    karty, D-05, ale gość czekałby na ponowne połączenie). Na kartce blokuje je już touch-action z input.js;
@@ -23,8 +25,9 @@ html:has(.guest) body {
   display: grid;
   /* Jawna kolumna minmax(0, 1fr): bez niej zbyt szeroki pasek poszerzałby siatkę, a z nią kartkę (100cqw) */
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
-  grid-template-areas: "bar" "notice" "stage" "tools";
+  /* Rząd sterów (E6-07) bez sterów jest pusty, więc ma zerową wysokość */
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+  grid-template-areas: "bar" "notice" "stage" "steer" "tools";
   padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
 }
 
@@ -101,6 +104,57 @@ html:has(.guest) body {
   border-radius: var(--radius);
   background: var(--paper);
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 16px 40px rgba(0, 0, 0, 0.45);
+}
+
+/* Lustro stworka hosta (E6-06, D-02) w miejscu kartki: cała scena (obszar treści, 100cqw × 100cqh),
+   a kadr hosta wpisuje w nią renderer. Atrament jasny jak na scenie hosta — stworek „schodzi z kartki”
+   i świeci na ciemnym tle tak samo jak na ekranie hosta. */
+.guest__creature {
+  width: 100cqw;
+  height: 100cqh;
+  --ink: var(--paper);
+  /* Stuknięcia i palec na lustrze to stery (E6-07): przeciągnięcie palcem nie przesuwa strony, a przytrzymany
+     palec nie zaznacza tekstu — jak na polu stworka hosta. */
+  touch-action: none;
+  user-select: none;
+}
+
+/* Stery od hosta (E6-07, D-21): etykiety w kolumnie, przyciski po dwa w wierszu — jak panel trybów hosta;
+   same przyciski to wspólne pigułki trybów (.mode-button w base.css). W pionie pod lustrem, nad
+   „Rysuj dalej”, na tablecie nie szersze niż 32rem. */
+.guest__steer {
+  grid-area: steer;
+  justify-self: center;
+  width: 100%;
+  max-width: 32rem;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 var(--space-3) var(--space-3);
+}
+
+.guest__steer-group {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.guest__steer-label {
+  flex: none;
+  width: 6.5rem; /* „Szturchnięcie” w jednym wierszu */
+  min-height: 40px; /* na wysokości pierwszego rzędu przycisków */
+  display: flex;
+  align-items: center;
+  font-size: 0.8125rem;
+  color: var(--text-dim);
+}
+
+.guest__steer-buttons {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
 }
 
 /* Podpowiedź pod płótnem: tekst HTML skaluje się z kartką i nie przechwytuje dotyku */
@@ -234,5 +288,17 @@ html:has(.guest) body {
 
   .pen {
     min-height: 32px;
+  }
+
+  /* Stery (E6-07) w poziomie obok lustra, pod „Rysuj dalej”: lustro i tak ogranicza wysokość, więc na
+     typowym telefonie (od ok. 780 px szerokości) kolumna sterów nie zmniejsza stworka. */
+  .guest--steer {
+    grid-template-areas: "bar tools" "notice notice" "stage steer";
+  }
+
+  .guest__steer {
+    align-self: center;
+    width: 20rem;
+    padding: 0 var(--space-4) var(--space-3) 0;
   }
 }

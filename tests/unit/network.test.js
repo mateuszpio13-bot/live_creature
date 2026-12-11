@@ -181,14 +181,17 @@ async function settle(rounds = 20) {
   for (let i = 0; i < rounds; i += 1) await new Promise((resolve) => setImmediate(resolve));
 }
 
+// Zdarzenia sesji: stany, wiadomości i — u hosta — przyjęcia gościa (welcome, E6-06).
 function record(session) {
   const states = [];
   const messages = [];
+  const welcomes = [];
   session.subscribe((event) => {
     if (event.type === 'state') states.push(event.error ? `${event.state}:${event.error}` : event.state);
+    else if (event.type === 'welcome') welcomes.push(event.guestId);
     else messages.push(event.message);
   });
-  return { states, messages };
+  return { states, messages, welcomes };
 }
 
 // Date też: kolejka rysunku odmierza czas paczki zegarem.
@@ -320,6 +323,99 @@ test('ten sam gość nowym połączeniem (odświeżenie strony) zastępuje stare
   host.send({ type: 'snapshot-request' });
   await settle();
   assert.deepEqual(againLog.messages, [{ type: 'snapshot-request', guestId: guest.guestId }]);
+});
+
+test('host zgłasza każde przyjęcie gościa (welcome, E6-06) — także tego samego ponownie, gdy stan się nie zmienia', async (t) => {
+  const { net, host, hostLog, guest } = await connectedPair(t);
+  assert.deepEqual(hostLog.welcomes, [guest.guestId]);
+  // Aplikacja odpowiada na przyjęcie pełnym stanem: gość dostaje go po welcome, już połączony.
+  host.subscribe((event) => {
+    if (event.type === 'welcome') host.send({ type: 'creature', alive: false });
+  });
+  // Ten sam gość nowym połączeniem (odświeżenie strony): stan hosta zostaje `connected` bez zdarzenia stanu,
+  // więc o ponownym przyjęciu mówi tylko welcome.
+  const again = createGuestSession({ guestId: guest.guestId, openPeer: net.openPeer });
+  const againLog = record(again);
+  const joining = again.join(host.roomCode);
+  await settle();
+  assert.equal(await joining, true);
+  assert.deepEqual(hostLog.states, ['opening', 'waiting', 'connecting', 'connected'], 'bez nowego zdarzenia stanu');
+  assert.deepEqual(hostLog.welcomes, [guest.guestId, guest.guestId]);
+  assert.deepEqual(againLog.states, ['connecting', 'connected']);
+  assert.deepEqual(againLog.messages, [{ type: 'creature', guestId: guest.guestId, alive: false }]);
+  // Odmowa (pokój zajęty) nie jest przyjęciem.
+  const intruder = createGuestSession({ openPeer: net.openPeer });
+  const intruding = intruder.join(host.roomCode);
+  await settle();
+  assert.equal(await intruding, false);
+  assert.deepEqual(hostLog.welcomes, [guest.guestId, guest.guestId]);
+});
+
+test('sendLatest (E6-06): wiadomość idzie, gdy łącze nadąża, a przy zatkanym przepada zamiast czekać w kolejce', async (t) => {
+  const { net, host, guest, guestLog } = await connectedPair(t);
+  const hostLink = net.pairs[0].hostSide;
+  const pose = (time) => ({
+    type: 'pose',
+    number: 1,
+    time,
+    spine: [500, 200, 500, 400, 500, 600],
+    girth: [1, 1.05, 0.98],
+    open: 1,
+    look: [0, 0],
+    frame: [-200, 0, 1400, 1000],
+  });
+  assert.equal(host.sendLatest(pose(16)), true);
+  hostLink.buffered = sendHighWaterBytes + 1;
+  assert.equal(host.sendLatest(pose(33)), false, 'zatkane łącze — poza przepada');
+  assert.equal(host.send({ type: 'snapshot-request' }), true, 'zwykła wysyłka nie przepada');
+  hostLink.buffered = sendHighWaterBytes;
+  assert.equal(host.sendLatest(pose(50)), true, 'na progu łącze jeszcze nadąża');
+  await settle();
+  assert.deepEqual(
+    guestLog.messages.map((message) => message.time ?? message.type),
+    [16, 'snapshot-request', 50],
+  );
+  assert.deepEqual(guestLog.messages[0], { ...pose(16), guestId: guest.guestId });
+  guest.close();
+  await settle();
+  assert.equal(host.sendLatest(pose(66)), false, 'bez gościa');
+  host.close();
+  assert.equal(host.sendLatest(pose(83)), false, 'po zamknięciu pokoju');
+});
+
+test('stery gościa (E6-07): polecenia gościa idą do aplikacji hosta obok rysunku; sendLatest gościa przy zatkanym łączu przepada', async (t) => {
+  const { hostDrawing, guestDrawing } = drawingPair();
+  const { net, host, hostLog, guest, guestLog } = await connectedPair(t, { hostDrawing, guestDrawing });
+  const guestLink = net.pairs[0].guestSide;
+  const point = (x) => ({ type: 'point', x, y: 400 });
+  const poke = { type: 'poke', x: 120, y: 400, mode: 'push', reach: 53.3, seenAt: 4321.5 };
+  assert.equal(createGuestSession({ openPeer: net.openPeer }).sendLatest(point(1)), false, 'przed powitaniem');
+  assert.equal(host.send({ type: 'control', granted: true }), true);
+  assert.equal(guest.sendLatest(point(100)), true);
+  guestLink.buffered = sendHighWaterBytes + 1;
+  assert.equal(guest.sendLatest(point(110)), false, 'zatkane łącze — punkt przepada');
+  assert.equal(guest.send(poke), true, 'szturchnięcie nie przepada');
+  assert.equal(guest.send({ type: 'point' }), true, 'palec zszedł z lustra — tego też nie wolno zgubić');
+  guestLink.buffered = sendHighWaterBytes;
+  assert.equal(guest.sendLatest(point(130)), true, 'na progu łącze jeszcze nadąża');
+  assert.equal(guest.send({ type: 'behavior-request', name: 'follow' }), true);
+  drawStroke(guestDrawing, 50, 50);
+  await pass(t, pointBatchMs);
+  const id = guest.guestId;
+  assert.deepEqual(guestLog.messages, [{ type: 'control', guestId: id, granted: true }]);
+  // Rysunek nanosi sesja na model hosta, a polecenia trafiają do aplikacji — w kolejności wysłania.
+  assert.deepEqual(hostLog.messages, [
+    { ...point(100), guestId: id },
+    { ...poke, guestId: id },
+    { type: 'point', guestId: id },
+    { ...point(130), guestId: id },
+    { type: 'behavior-request', guestId: id, name: 'follow' },
+  ]);
+  assert.deepEqual(picture(hostDrawing), picture(guestDrawing));
+  guest.close();
+  assert.equal(guest.sendLatest(point(140)), false, 'po wyjściu');
+  // Pożegnanie musi dojść w tym teście: obsłużone w następnym, odwołałoby zegar o tym samym numerze z jego atrapy.
+  await settle();
 });
 
 test('gość wychodzi (bye): host wraca do czekania i nie ma do kogo wysyłać', async (t) => {
@@ -792,6 +888,37 @@ test('zerwanie: gość sam łączy się ponownie po 1 s, a host dostaje też kre
   assert.equal(hostDrawing.strokes.length, 2);
   assert.deepEqual(picture(hostDrawing), picture(guestDrawing));
   assert.deepEqual(log.states, ['connecting', 'connected', 'reconnecting', 'connected']);
+});
+
+test('stery przez połączenie gościa (E6-07): wysyłka bieżącą sesją; w przerwie polecenie przepada, po powrocie idzie nową', async (t) => {
+  const { net, host, connection, log } = await connectedGuest(t);
+  const hostLog = record(host);
+  const id = connection.guestId;
+  assert.equal(host.send({ type: 'control', granted: true }), true);
+  assert.equal(connection.send({ type: 'behavior-request', name: 'party' }), true);
+  assert.equal(connection.sendLatest({ type: 'point', x: 10, y: 20 }), true);
+  await settle();
+  assert.deepEqual(log.messages, [{ type: 'control', guestId: id, granted: true }], 'control dochodzi do aplikacji gościa');
+  net.cutAll();
+  await settle();
+  assert.equal(connection.state, 'reconnecting');
+  assert.equal(connection.send({ type: 'poke', x: 1, y: 2, mode: 'spring', reach: 30, seenAt: 100 }), false, 'w przerwie');
+  assert.equal(connection.sendLatest({ type: 'point' }), false, 'w przerwie');
+  await passGradually(t, reconnectDelaysMs[0] + 100);
+  assert.equal(connection.state, 'connected');
+  net.pairs.at(-1).guestSide.buffered = sendHighWaterBytes + 1;
+  assert.equal(connection.sendLatest({ type: 'point', x: 30, y: 40 }), false, 'zatkane łącze nowej sesji');
+  assert.equal(connection.send({ type: 'point' }), true);
+  await settle();
+  assert.deepEqual(hostLog.messages, [
+    { type: 'behavior-request', guestId: id, name: 'party' },
+    { type: 'point', guestId: id, x: 10, y: 20 },
+    { type: 'point', guestId: id },
+  ]);
+  connection.close();
+  assert.equal(connection.send({ type: 'point' }), false, 'po zamknięciu');
+  assert.equal(connection.sendLatest({ type: 'point' }), false, 'po zamknięciu');
+  await settle(); // pożegnanie dochodzi w tym teście (jak wyżej)
 });
 
 test('pokój chwilowo nieobecny (host odświeża): próby po 1, 2, 4 i 8 s; gdy pokój wraca — połączenie wraca', async (t) => {

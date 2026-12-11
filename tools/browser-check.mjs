@@ -16,11 +16,15 @@
 //   "wait": 300, "pointer": {…} albo [{…}, …], "eval": "wyrażenie JS", "checkOverflow": true,
 //   "separate": [".a", ".b"], "shot": "nazwa" } ] }
 // Kolejność w kroku: viewport → goto → wait → pointer → pinch → eval → przepełnienie i nachodzenie → zrzut.
-// "pointer": { "type": "mouse" | "touch", "target": ".selektor", "path": [[0.2, 0.3], [0.8, 0.5]], "steps": 8, "holdMs": 0 } —
+// "pointer": { "type": "mouse" | "touch" | "hover", "target": ".selektor", "path": [[0.2, 0.3], [0.8, 0.5]], "steps": 8, "holdMs": 0 } —
 //   przeciągnięcie prawdziwym wejściem przeglądarki (przechwycenie wskaźnika i touch-action działają jak
 //   na urządzeniu, inaczej niż przy zdarzeniach z eval). Punkty to ułamki prostokąta elementu: [0, 0] to
 //   lewy górny róg, wartości spoza 0…1 wychodzą poza element. Jeden punkt to stuknięcie; "steps" to liczba
-//   ruchów na odcinek ścieżki; "holdMs" — przytrzymanie w miejscu przed ruchem (np. długie dotknięcie).
+//   ruchów na odcinek ścieżki; "holdMs" — przytrzymanie w miejscu przed ruchem (np. długie dotknięcie);
+//   "moveMs" — przerwa przed każdym kolejnym ruchem (np. 20: ruch co klatkę, jak ręką). Bez niej ruchy
+//   przychodzą naraz, a przeglądarka łączy je w jedno zdarzenie na klatkę — strona widzi tylko ostatni.
+//   "hover" — sam ruch myszy bez wciśniętego przycisku (najechanie): kursor zostaje w ostatnim punkcie,
+//   a punkt spoza 0…1 wyprowadza go z elementu (pointerleave).
 //   "frame": "iframe[name=g1]" — element leży w ramce z tej samej domeny (np. gość na stronie hosta):
 //   "target" szuka się w jej dokumencie, a punkty przelicza na współrzędne strony.
 //   "eval" może sprawdzić wynik: wyjątek w nim jest problemem (FAIL).
@@ -421,8 +425,8 @@ async function runScenario(cdp, scenario, baseUrl) {
 
   // Przeciągnięcie zdarzeniami wejścia protokołu DevTools: przeglądarka traktuje je jak ruch prawdziwej
   // myszy albo palca. Punkty ścieżki to ułamki prostokąta elementu docelowego, przeliczane na piksele CSS.
-  const drag = async ({ type = 'mouse', frame, target, path, steps = POINTER_STEPS, holdMs = 0 }) => {
-    if (!['mouse', 'touch'].includes(type)) throw new Error(`nieznany rodzaj wskaźnika „${type}”`);
+  const drag = async ({ type = 'mouse', frame, target, path, steps = POINTER_STEPS, holdMs = 0, moveMs = 0 }) => {
+    if (!['mouse', 'touch', 'hover'].includes(type)) throw new Error(`nieznany rodzaj wskaźnika „${type}”`);
     if (!Array.isArray(path) || path.length === 0) throw new Error('przeciągnięcie bez ścieżki');
     const box = await elementBox(frame, target);
     const at = ([fx, fy]) => ({ x: box.x + fx * box.w, y: box.y + fy * box.h });
@@ -437,13 +441,25 @@ async function runScenario(cdp, scenario, baseUrl) {
     if (type === 'touch') {
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [points[0]] });
       await sleep(holdMs);
-      for (const point of points.slice(1)) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point] });
+      for (const point of points.slice(1)) {
+        if (moveMs > 0) await sleep(moveMs);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point] });
+      }
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    } else if (type === 'hover') {
+      // Mysz bez wciśniętego przycisku: element widzi najechanie i ruch nad sobą, bez stuknięcia.
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...points[0] });
+      await sleep(holdMs);
+      for (const point of points.slice(1)) {
+        if (moveMs > 0) await sleep(moveMs);
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+      }
     } else {
       await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...points[0] });
       await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...points[0], button: 'left', buttons: 1, clickCount: 1 });
       await sleep(holdMs);
       for (const point of points.slice(1)) {
+        if (moveMs > 0) await sleep(moveMs);
         await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point, button: 'left', buttons: 1 });
       }
       await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...last, button: 'left', buttons: 0, clickCount: 1 });

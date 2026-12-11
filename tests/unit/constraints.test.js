@@ -264,3 +264,40 @@ test('z fizyką: wystrzelony węzeł nie rozrywa łańcucha w żadnym kroku i uk
     assert.ok(Math.abs(chain.positions[i] - chain.restPose[i]) < 1, `węzeł nie wrócił: ${i}`);
   }
 });
+
+test('setMaxBend: ostrzejszy limit sprowadza zgięte stawy na brzeg nowego stożka, łagodniejszy niczego nie rusza (E6-04)', () => {
+  const { chain, constraints } = setup();
+  // Łuk: każdy staw zgięty o 40° (w stożku 80°), segmenty długości spoczynkowej.
+  const turn = (40 * Math.PI) / 180;
+  for (let i = 1; i < chain.count; i += 1) {
+    const angle = (i - 1) * turn;
+    chain.positions[2 * i] = chain.positions[2 * i - 2] + 100 * Math.sin(angle);
+    chain.positions[2 * i + 1] = chain.positions[2 * i - 1] + 100 * Math.cos(angle);
+  }
+  const arc = Array.from(chain.positions);
+  constraints.apply();
+  assert.deepEqual(Array.from(chain.positions), arc, 'łuk w stożku zostaje co do bitu');
+  const tight = (20 * Math.PI) / 180;
+  assert.equal(constraints.setMaxBend(tight), true);
+  constraints.apply();
+  assert.ok(Math.abs(maxTurn(chain) - tight) < 1e-9, `zgięcie po zaostrzeniu: ${maxTurn(chain)} rad`);
+  assertInBand(chain, 'po zaostrzeniu');
+  const straightened = Array.from(chain.positions);
+  assert.equal(constraints.setMaxBend(MAX_BEND), true);
+  constraints.apply();
+  assert.deepEqual(Array.from(chain.positions), straightened, 'łagodniejszy limit niczego nie przesuwa');
+});
+
+test('setMaxBend: kąt spoza (0, π/2) albo nieskończony nie zmienia limitu (E6-04)', () => {
+  const { chain, constraints } = setup();
+  for (const angle of [0, -0.1, Math.PI / 2, 2, Number.NaN, Infinity]) {
+    assert.equal(constraints.setMaxBend(angle), false, `kąt ${angle}`);
+  }
+  // Harmonijka jak wyżej: wraca na brzeg pierwotnego stożka 80°.
+  for (let i = 4; i < chain.count; i += 1) {
+    chain.positions[2 * i] = 520;
+    chain.positions[2 * i + 1] = 400 - (i - 3) * 100;
+  }
+  constraints.apply();
+  assert.ok(Math.abs(maxTurn(chain) - MAX_BEND) < 1e-9, `zgięcie: ${maxTurn(chain)} rad`);
+});

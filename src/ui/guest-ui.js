@@ -2,6 +2,10 @@
 // poprawiania — razem na ekranie telefonu.
 // Pusta kartka przyjmuje proporcje wolnego miejsca w bieżącej orientacji; pierwsza kreska je zamraża
 // aż do wyczyszczenia (D-14) — potem obrót telefonu tylko zmniejsza kartkę, nie zmienia jej kształtu.
+// Po OŻYW u hosta (E6-06, D-02) w miejscu kartki staje lustro stworka hosta, a pasek narzędzi ma tylko
+// „Rysuj dalej”, który wraca do kartki. Lustrem zarządza app.js — widok daje mu kontener i mówi, kiedy
+// lustro widać. Gdy host odda stery (E6-07, D-21), przy lustrze pojawiają się przyciski zachowań
+// i szturchnięcia, a widok zgłasza stuknięcia i palec na lustrze — co z nich idzie do hosta, decyduje app.js.
 
 import { APP_CONFIG } from '../config/app-config.js';
 import { createCanvas, drawStrokes } from '../drawing/canvas.js';
@@ -10,6 +14,7 @@ import { attachPointerInput } from '../drawing/input.js';
 import { sheetFrame } from '../drawing/strokes.js';
 import { logger } from '../utils/logger.js';
 import { createConfirmDialog } from './confirm-dialog.js';
+import { behaviorLabel, createModeButton, POKE_MODES, pressMode } from './mode-buttons.js';
 import { createNotice, createStatusIndicator } from './status-ui.js';
 
 // Nazwy rozmiarów pióra z APP_CONFIG.drawing.penLineWidths — dla czytnika ekranu i w podpowiedzi myszy.
@@ -20,17 +25,43 @@ const FULLSCREEN_LABEL = 'Pełny ekran';
 
 /**
  * @param {HTMLElement} container
- * @param {{ roomCode: string, drawing: ReturnType<typeof import('../drawing/strokes.js').createDrawing> }} options
- *   drawing — model rysunku (K-1), który tworzy app.js
+ * @param {{
+ *   roomCode: string,
+ *   drawing: ReturnType<typeof import('../drawing/strokes.js').createDrawing>,
+ *   behaviors?: ReadonlyArray<string>,
+ *   onCreatureShown?: (shown: boolean) => void,
+ *   onBehavior?: (name: string) => void,
+ *   onPoke?: (clientX: number, clientY: number, mode: 'push' | 'spring') => void,
+ *   onPoint?: (clientX: number, clientY: number) => void,
+ *   onPointGone?: () => void,
+ * }} options
+ *   drawing — model rysunku (K-1), który tworzy app.js; behaviors — nazwy zachowań stworka w kolejności
+ *   przycisków sterów (z silnika, K-3); onCreatureShown — lustro stworka pojawiło się albo zniknęło (app.js
+ *   uruchamia wtedy albo zatrzymuje jego pętlę); onBehavior — kliknięcie przycisku zachowania w sterach;
+ *   onPoke — stuknięcie w lustro (piksele CSS okna i tryb szturchnięcia wybrany w sterach); onPoint — punkt
+ *   wskazany palcem lub kursorem nad lustrem; onPointGone — wskazanego punktu już nie ma. Stuknięcia i punkt
+ *   widok zgłasza zawsze — app.js wysyła je hostowi tylko przy sterach
  * @returns {{
  *   setStatus: (state: string) => void,
  *   showNotice: ReturnType<typeof createNotice>['show'],
  *   hideNotice: () => void,
+ *   creatureMount: HTMLElement,
+ *   showCreature: () => void,
+ *   showSheet: () => void,
+ *   setCreatureBehavior: (name: string) => void,
+ *   setControl: (granted: boolean) => void,
  *   destroy: () => void,
  * }} komunikat o połączeniu stoi nad kartką i nie blokuje rysowania — rysunek czeka na połączenie;
- *   w trakcie kreski zmiana komunikatu czeka na jej koniec
+ *   w trakcie kreski zmiana komunikatu czeka na jej koniec. creatureMount — kontener sceny lustra (K-3);
+ *   showCreature — lustro zamiast kartki, w trakcie kreski albo starcia dopiero po jego końcu; showSheet —
+ *   kartka od razu (odwołuje czekające lustro); setCreatureBehavior — tryb stworka hosta (atrybut
+ *   data-behavior pola lustra i wciśnięty przycisk sterów); setControl — stery od hosta (E6-07): przyciski
+ *   sterów widać przy sterach i przy stworku
  */
-export function createGuestView(container, { roomCode, drawing }) {
+export function createGuestView(
+  container,
+  { roomCode, drawing, behaviors = [], onCreatureShown, onBehavior, onPoke, onPoint, onPointGone },
+) {
   const view = document.createElement('section');
   view.className = 'guest';
   view.setAttribute('aria-label', 'Widok gościa');
@@ -51,11 +82,24 @@ export function createGuestView(container, { roomCode, drawing }) {
       <div class="guest__sheet">
         <p class="guest__hint">Narysuj tu stworka</p>
       </div>
+      <div class="guest__creature" hidden></div>
     </div>
+    <div class="guest__steer" role="group" aria-label="Stery stworka" hidden>
+      <div class="guest__steer-group" role="group" aria-labelledby="guest-behavior-label">
+        <span id="guest-behavior-label" class="guest__steer-label">Zachowanie</span>
+        <div class="guest__steer-buttons guest__behavior"></div>
+      </div>
+      <div class="guest__steer-group" role="group" aria-labelledby="guest-poke-label">
+        <span id="guest-poke-label" class="guest__steer-label">Szturchnięcie</span>
+        <div class="guest__steer-buttons guest__poke"></div>
+      </div>
+    </div>
+    <p class="visually-hidden guest__steer-news" role="status"></p>
     <div class="guest__tools" role="toolbar" aria-label="Rysunek">
       <div class="pens" role="group" aria-label="Pióro i gumka"></div>
       <button type="button" class="button guest__undo" disabled>Cofnij</button>
       <button type="button" class="button guest__clear" disabled>Wyczyść</button>
+      <button type="button" class="button button--primary guest__draw" hidden>Rysuj dalej</button>
     </div>`;
   // Kod pochodzi z adresu, więc trafia na stronę wyłącznie jako tekst.
   view.querySelector('.guest__code').textContent = roomCode;
@@ -182,7 +226,7 @@ export function createGuestView(container, { roomCode, drawing }) {
       end: () => {
         erasingNow = false;
         history.endErase();
-        flushNotice();
+        afterGesture();
       },
     },
   });
@@ -225,6 +269,99 @@ export function createGuestView(container, { roomCode, drawing }) {
     if (await confirmClear.ask()) drawing.clear();
   });
 
+  // Stworek hosta w miejscu kartki (E6-06): kartka i lustro dzielą scenę, widać jedno z nich. Pióro, gumka,
+  // Cofnij i Wyczyść mają sens tylko przy kartce, „Rysuj dalej” — tylko przy stworku. Lustro, które przyszło
+  // w trakcie kreski albo starcia, czeka na jego koniec (afterGesture niżej): kartka nie może zniknąć spod
+  // palca w pół kreski.
+  const sheetBox = view.querySelector('.guest__sheet');
+  const creatureMount = view.querySelector('.guest__creature');
+  const drawButton = view.querySelector('.guest__draw');
+  const drawingTools = [view.querySelector('.pens'), undoButton, clearButton];
+  let creatureShown = false;
+  let creatureWaiting = false;
+  // Fokus na schowanym przycisku spadłby na <body>, a czytnik ekranu zgubiłby miejsce — przechodzi
+  // na główny przycisk widoku: „Rysuj dalej” przy stworku albo wybrane pióro przy kartce.
+  const keepFocus = (focused) => {
+    if (!view.contains(focused) || !focused.closest('[hidden]')) return;
+    const pen = toolButtons.find((button) => button.getAttribute('aria-pressed') === 'true');
+    (creatureShown ? drawButton : pen).focus();
+  };
+  const setCreatureShown = (shown) => {
+    creatureWaiting = false;
+    if (shown === creatureShown) return;
+    creatureShown = shown;
+    const focused = document.activeElement;
+    sheetBox.hidden = shown;
+    creatureMount.hidden = !shown;
+    drawButton.hidden = !shown;
+    for (const tool of drawingTools) tool.hidden = shown;
+    showSteer();
+    keepFocus(focused);
+    onCreatureShown?.(shown);
+  };
+  const showSheetAgain = () => setCreatureShown(false);
+  drawButton.addEventListener('click', showSheetAgain);
+
+  // Stery od hosta (E6-07, D-21): przyciski zachowań i szturchnięcia przy lustrze, widoczne tylko przy sterach
+  // i przy stworku — przed oddaniem sterów gość ich nie widzi (niespodzianka). W pionie stoją między lustrem
+  // a „Rysuj dalej”, w poziomie obok lustra (klasa guest--steer przestawia siatkę, guest.css). Wciśnięte
+  // zachowanie to tryb stworka hosta (setCreatureBehavior), więc kliknięcie tylko prosi app.js o zmianę;
+  // tryb szturchnięcia należy do gościa jak pióro i idzie z każdym stuknięciem.
+  const steerPanel = view.querySelector('.guest__steer');
+  const steerNews = view.querySelector('.guest__steer-news');
+  const behaviorButtons = behaviors.map((name) =>
+    createModeButton({ className: 'guest__behavior-mode', key: 'behavior', value: name, label: behaviorLabel(name) }),
+  );
+  view.querySelector('.guest__behavior').append(...behaviorButtons);
+  const onBehaviorClick = (event) => onBehavior?.(event.currentTarget.dataset.behavior);
+  for (const button of behaviorButtons) button.addEventListener('click', onBehaviorClick);
+  let pokeMode = POKE_MODES[0].mode;
+  const pokeButtons = POKE_MODES.map(({ mode, label }) =>
+    createModeButton({ className: 'guest__poke-mode', key: 'mode', value: mode, label, pressed: mode === pokeMode }),
+  );
+  view.querySelector('.guest__poke').append(...pokeButtons);
+  const onPokeMode = (event) => {
+    pokeMode = event.currentTarget.dataset.mode;
+    pressMode(pokeButtons, 'mode', pokeMode);
+  };
+  for (const button of pokeButtons) button.addEventListener('click', onPokeMode);
+  let steerGranted = false;
+  function showSteer() {
+    const visible = steerGranted && creatureShown;
+    steerPanel.hidden = !visible;
+    view.classList.toggle('guest--steer', visible);
+  }
+
+  // Stuknięcie i palec na lustrze (E6-07): widok podaje tylko miejsce na ekranie i tryb szturchnięcia —
+  // punkt rysunku liczy lustro, a trafienie silnik hosta. Jak u hosta (host-ui.js): wciśnięcie głównym
+  // przyciskiem szturcha, główny wskaźnik wskazuje punkt (podążanie), a zejście z pola, oderwanie palca
+  // (po pointerup dotyku przychodzi pointerleave) i przerwany dotyk go kasują.
+  const onMirrorPoke = (event) => {
+    if (event.button === 0) onPoke?.(event.clientX, event.clientY, pokeMode);
+  };
+  const onMirrorPoint = (event) => {
+    if (event.isPrimary) onPoint?.(event.clientX, event.clientY);
+  };
+  const onMirrorPointGone = (event) => {
+    if (event.isPrimary) onPointGone?.();
+  };
+  const mirrorEvents = [
+    ['pointerdown', onMirrorPoke],
+    ['pointerdown', onMirrorPoint],
+    ['pointermove', onMirrorPoint],
+    ['pointerleave', onMirrorPointGone],
+    ['pointercancel', onMirrorPointGone],
+  ];
+  for (const [type, listener] of mirrorEvents) creatureMount.addEventListener(type, listener);
+  // Jak na kartce (drawing/input.js): przytrzymany palec nie otwiera menu kontekstowego, które anulowałoby
+  // wskaźnik (punkt „chodź tu” by przepadł), a odrzucony touchstart wyłącza gesty przeglądarki na lustrze —
+  // sam touch-action: none nie wystarcza: Chrome bierze szybkie przeciągnięcie za przewijanie z rozpędem,
+  // a następne stuknięcie (np. w przycisk sterów) za zatrzymanie rozpędu, bez kliknięcia. Zdarzenia
+  // wskaźnika przychodzą dalej. Odrzucenie wymaga nasłuchu niepasywnego.
+  const preventDefault = (event) => event.preventDefault();
+  creatureMount.addEventListener('contextmenu', preventDefault);
+  creatureMount.addEventListener('touchstart', preventDefault, { passive: false });
+
   // Pusta kartka: podpowiedź widoczna, „Wyczyść” wyłączone; „Cofnij” — gdy nie ma czego cofnąć (po starciu
   // wszystkiego kartka jest pusta, a „Cofnij” działa). Atrybuty zmieniane tylko przy zmianie stanu —
   // inaczej każde zdarzenie wskaźnika przeliczałoby style strony.
@@ -260,6 +397,11 @@ export function createGuestView(container, { roomCode, drawing }) {
     applyNotice(waitingNotice);
     waitingNotice = undefined;
   }
+  // Koniec kreski albo starcia: wchodzi to, co na niego czekało — komunikat i lustro stworka.
+  function afterGesture() {
+    flushNotice();
+    if (creatureWaiting && !busy()) setCreatureShown(true);
+  }
   const strokeFinished = (change) =>
     change.type === 'clear' ||
     change.type === 'load' ||
@@ -272,7 +414,7 @@ export function createGuestView(container, { roomCode, drawing }) {
       // Wyczyszczona albo usunięta kreska nie dostanie już „stroke-end”, więc to też jej koniec.
       // Kawałki po gumce też są kreskami (start i koniec od razu) — w trakcie starcia komunikat dalej czeka.
       strokeInProgress = null;
-      flushNotice();
+      afterGesture();
     }
     if (change.type === 'sheet' || change.type === 'load') showSheetShape();
     if (change.type === 'clear' || change.type === 'load') fitSheet();
@@ -292,7 +434,35 @@ export function createGuestView(container, { roomCode, drawing }) {
     setStatus: status.set,
     showNotice: (content) => setNotice(content),
     hideNotice: () => setNotice(null),
+    creatureMount,
+    showCreature() {
+      if (busy()) creatureWaiting = true;
+      else setCreatureShown(true);
+    },
+    showSheet: () => setCreatureShown(false),
+    setCreatureBehavior(name) {
+      creatureMount.dataset.behavior = name;
+      pressMode(behaviorButtons, 'behavior', name);
+    },
+    // Zmiana sterów ma też zapowiedź dla czytnika ekranu: przyciski pojawiają się nagle (niespodzianka)
+    // i równie nagle znikają.
+    setControl(granted) {
+      if (granted === steerGranted) return;
+      steerGranted = granted;
+      const focused = document.activeElement;
+      showSteer();
+      keepFocus(focused);
+      steerNews.textContent = granted
+        ? 'Host oddał ci stery: wybierz zachowanie albo stuknij stworka.'
+        : 'Stery wróciły do hosta.';
+    },
     destroy() {
+      drawButton.removeEventListener('click', showSheetAgain);
+      for (const button of behaviorButtons) button.removeEventListener('click', onBehaviorClick);
+      for (const button of pokeButtons) button.removeEventListener('click', onPokeMode);
+      for (const [type, listener] of mirrorEvents) creatureMount.removeEventListener(type, listener);
+      creatureMount.removeEventListener('contextmenu', preventDefault);
+      creatureMount.removeEventListener('touchstart', preventDefault);
       document.removeEventListener('fullscreenchange', showFullscreen);
       // Pełny ekran należy do widoku gościa — następny ekran zaczyna w zwykłym oknie.
       if (document.fullscreenElement) document.exitFullscreen().catch(fullscreenFailed);

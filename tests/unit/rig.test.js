@@ -169,6 +169,14 @@ test('limit skoku czasu: powrót z nieaktywnej karty liczy się jak jedna krótk
   assert.deepEqual(Array.from(first.chain.positions), Array.from(second.chain.positions));
 });
 
+test('błędny czas klatki (NaN, ujemny) to zero: fizyka nie staje na zawsze', () => {
+  const rig = createRig(describeBody());
+  for (const wrong of [Number.NaN, -16, undefined]) assert.equal(rig.update(wrong), 0);
+  assert.equal(rig.time(), 0);
+  rig.update(100);
+  assert.ok(Math.abs(rig.time() - 0.096) < 1e-12, `zegar po błędnych klatkach: ${rig.time()}`);
+});
+
 test('po zaburzeniu kształt wraca do rysunku', () => {
   const description = describeBody();
   const rig = createRig(description, CALM);
@@ -662,4 +670,181 @@ test('zdeformowane kreski zachowują kształt rysunku dla renderera (id, gruboś
     assert.equal(rig.strokes[s].lineWidth, description.strokes[s].lineWidth);
     assert.equal(rig.strokes[s].points.length, description.strokes[s].points.length);
   }
+});
+
+// --- Pokrętła ciała dla zachowań i krok zachowań (K-4, E6-01). ---
+
+test('pokrętła wyciszają ruch spoczynkowy: falowanie i oddech na zero — poza zostaje rysunkiem (E6-01)', () => {
+  const description = describeBody();
+  const rig = createRig(description);
+  rig.controls.sway = 0;
+  rig.controls.breath = 0;
+  for (let i = 0; i < 600; i += 1) rig.update(100); // minuta
+  rig.pose();
+  assert.ok(maxDeviation(rig, description) < 1e-9, `odchylenie ${maxDeviation(rig, description)}`);
+});
+
+test('pokrętło oddechu skaluje głębokość oddechu: połowa pokrętła — połowa przyrostu grubości (E6-01)', () => {
+  const full = createRig(describeBody(), BREATH_ONLY);
+  const half = createRig(describeBody(), BREATH_ONLY);
+  half.controls.breath = 0.5;
+  let compared = 0;
+  for (let frame = 0; frame < 600; frame += 1) {
+    full.update(1000 / 60);
+    half.update(1000 / 60);
+    const grown = widthAt(full, 0.4) - 1;
+    if (grown > 1e-3) {
+      compared += 1;
+      const ratio = (widthAt(half, 0.4) - 1) / grown;
+      assert.ok(Math.abs(ratio - 0.5) < 1e-6, `stosunek przyrostów grubości: ${ratio}`);
+    }
+  }
+  assert.ok(compared > 100, `za mało chwil wdechu do porównania: ${compared}`);
+});
+
+test('mnożnik grubości zachowania poszerza ciało w poprzek osi od razu, a kręgosłup stoi (E6-01)', () => {
+  const rig = createRig(describeBody(), CALM);
+  rig.controls.girth.fill(1.2);
+  rig.update(CREATURE_CONFIG.physics.stepMs); // jeden krok fizyki
+  for (const s of [0, 0.3, 0.6, 1]) {
+    assert.ok(Math.abs(widthAt(rig, s) - 1.2) < 1e-12, `grubość ${widthAt(rig, s)} przy s = ${s}`);
+  }
+  assert.deepEqual(Array.from(rig.chain.positions), Array.from(rig.chain.restPose));
+});
+
+test('mnożnik grubości w widełkach squash & stretch, NaN to grubość z rysunku (E6-01)', () => {
+  const rig = createRig(describeBody(), CALM);
+  const { minScale, maxScale } = CREATURE_CONFIG.squashStretch;
+  const last = rig.chain.count - 1;
+  rig.controls.girth[0] = 10;
+  rig.controls.girth[last] = -3;
+  rig.controls.girth[3] = Number.NaN;
+  rig.update(CREATURE_CONFIG.physics.stepMs);
+  assert.ok(Math.abs(widthAt(rig, 0) - maxScale) < 1e-12, `głowa: ${widthAt(rig, 0)}`);
+  assert.ok(Math.abs(widthAt(rig, 1) - minScale) < 1e-12, `ogon: ${widthAt(rig, 1)}`);
+  assert.ok(Math.abs(widthAt(rig, 3 / last) - 1) < 1e-12, `węzeł z NaN: ${widthAt(rig, 3 / last)}`);
+  rig.pose();
+  for (const stroke of rig.strokes) for (const value of stroke.points) assert.ok(Number.isFinite(value));
+});
+
+test('pokrętła falowania i oddechu: NaN działa jak domyślne, ponad 1 jak 1, ujemne jak 0 (E6-01)', () => {
+  const normal = createRig(describeBody(), SWAY_ONLY);
+  const broken = createRig(describeBody(), SWAY_ONLY);
+  const muted = createRig(describeBody(), SWAY_ONLY);
+  broken.controls.sway = Number.NaN;
+  muted.controls.sway = -5;
+  const breathing = createRig(describeBody(), BREATH_ONLY);
+  const overfull = createRig(describeBody(), BREATH_ONLY);
+  overfull.controls.breath = 3;
+  for (let frame = 0; frame < 120; frame += 1) {
+    for (const rig of [normal, broken, muted, breathing, overfull]) rig.update(1000 / 60);
+    assert.equal(widthAt(overfull, 0.4), widthAt(breathing, 0.4));
+  }
+  assert.deepEqual(Array.from(broken.chain.positions), Array.from(normal.chain.positions));
+  assert.deepEqual(Array.from(muted.chain.positions), Array.from(muted.chain.restPose));
+});
+
+test('krok zachowań: raz na każdy krok fizyki, z jego długością, przed krokiem fizyki (E6-01)', () => {
+  const rig = createRig(describeBody(), CALM);
+  const { stepMs } = CREATURE_CONFIG.physics;
+  const calls = [];
+  rig.update(stepMs * 3.5, (dt) => calls.push(dt));
+  assert.deepEqual(calls, [stepMs / 1000, stepMs / 1000, stepMs / 1000]);
+  rig.update(stepMs * 0.5, (dt) => calls.push(dt)); // reszta z akumulatora dopełnia czwarty krok
+  assert.equal(calls.length, 4);
+  // Prędkość nadana w kroku zachowań rusza węzeł już w tym samym kroku fizyki.
+  const before = rig.chain.positions[0];
+  rig.update(stepMs, () => {
+    rig.chain.velocities[0] = 100;
+  });
+  assert.ok(rig.chain.positions[0] - before > 0.5, `węzeł przesunął się o ${rig.chain.positions[0] - before}`);
+});
+
+test('wspólny limit grubości: cała grubość ciała w widełkach squash & stretch, także z mnożnikiem trybu (E6-04)', () => {
+  // Seria kopnięć ściska i rozciąga kręgosłup: squash & stretch dokłada do mnożnika trybu (do ~1,2)
+  // albo odejmuje, oddech dodaje. Bez wspólnego limitu iloczyn wychodził poza widełki (do 2,2).
+  const description = describeBlob();
+  const { minScale, maxScale } = CREATURE_CONFIG.squashStretch;
+  for (const [knob, edge] of [
+    [1.3, maxScale],
+    [0.75, minScale],
+  ]) {
+    const rig = createRig(description);
+    rig.controls.girth.fill(knob);
+    let widest = 0;
+    let thinnest = Infinity;
+    barrage(rig, description, () => {
+      for (let i = 0; i < rig.chain.count; i += 1) {
+        const width = widthAt(rig, i / (rig.chain.count - 1));
+        widest = Math.max(widest, width);
+        thinnest = Math.min(thinnest, width);
+      }
+    });
+    assert.ok(widest <= maxScale + 1e-9 && thinnest >= minScale - 1e-9, `mnożnik ${knob}: grubość ${thinnest}…${widest}`);
+    const reached = knob > 1 ? widest : thinnest;
+    assert.ok(Math.abs(reached - edge) < 1e-9, `mnożnik ${knob}: ciało nie doszło do brzegu widełek (${reached})`);
+  }
+});
+
+test('mnożnik grubości trybu zaostrza limit zgięcia w tej samej proporcji, chudszy tryb go nie luzuje (E6-04)', () => {
+  // Kleks ma limit zgięcia od obwodu, mniejszy niż maxBendDegrees. Kręgosłup wygięty zygzakiem ponad
+  // każdy limit: po jednym kroku fizyki wszystkie stawy leżą na brzegu stożka.
+  const description = describeBlob();
+  const bentAfterStep = (knob) => {
+    const rig = createRig(description, CALM);
+    rig.controls.girth.fill(knob);
+    const p = rig.chain.positions;
+    const side = (0.3 * description.axis.length) / (rig.chain.count - 1);
+    for (let i = 0; i < rig.chain.count; i += 1) {
+      const sign = i % 2 === 0 ? 1 : -1;
+      p[2 * i] += sign * side * description.axis.normX;
+      p[2 * i + 1] += sign * side * description.axis.normY;
+    }
+    rig.update(CREATURE_CONFIG.physics.stepMs);
+    return maxBend(rig);
+  };
+  const base = bentAfterStep(1);
+  const cap = (CREATURE_CONFIG.physics.maxBendDegrees * Math.PI) / 180;
+  assert.ok(base < cap - 0.1, `kleks ma mieć limit od obwodu: ${base} rad`);
+  const puffed = bentAfterStep(1.45);
+  assert.ok(Math.abs(puffed - base / 1.45) < 1e-9, `mnożnik 1,45: ${puffed} rad, oczekiwane ${base / 1.45}`);
+  assert.equal(bentAfterStep(0.8), base, 'chudszy tryb zostawia limit rysunku');
+});
+
+test('mnożnik grubości trybu poszerza ramkę tuszu kotwicy: napuszony stworek na brzegu zakresu zostaje w scenie z zapasem (E6-04)', () => {
+  const description = describeBlob();
+  const margin = CREATURE_CONFIG.anchor.edgeMarginAxes * description.axis.length;
+  const scene = { minX: -300, minY: -200, maxX: 1300, maxY: 1200 };
+  // Stworek stoi (bez falowania i oddechu), więc ramka tuszu pozy przesuwa się razem z kotwicą:
+  // na brzegu zakresu to ramka + granica zakresu.
+  const fitted = (knob) => {
+    const rig = createRig(description, CALM);
+    rig.setBounds(scene.minX, scene.minY, scene.maxX, scene.maxY);
+    rig.controls.girth.fill(knob);
+    rig.update(CREATURE_CONFIG.physics.stepMs);
+    rig.pose();
+    const frame = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+    for (const { points, lineWidth } of rig.strokes) {
+      for (let i = 0; i < points.length; i += 2) {
+        frame.minX = Math.min(frame.minX, points[i] - lineWidth / 2);
+        frame.maxX = Math.max(frame.maxX, points[i] + lineWidth / 2);
+        frame.minY = Math.min(frame.minY, points[i + 1] - lineWidth / 2);
+        frame.maxY = Math.max(frame.maxY, points[i + 1] + lineWidth / 2);
+      }
+    }
+    const { lowX, highX, lowY, highY } = rig.anchor.limits;
+    return { frame, limits: { lowX, highX, lowY, highY } };
+  };
+  const inside = (frame, limits) =>
+    frame.minX + limits.lowX >= scene.minX + margin - 1e-9 &&
+    frame.maxX + limits.highX <= scene.maxX - margin + 1e-9 &&
+    frame.minY + limits.lowY >= scene.minY + margin - 1e-9 &&
+    frame.maxY + limits.highY <= scene.maxY - margin + 1e-9;
+  const plain = fitted(1);
+  const puffed = fitted(1.45);
+  assert.ok(inside(plain.frame, plain.limits), 'grubość z rysunku');
+  assert.ok(inside(puffed.frame, puffed.limits), 'napuszony stworek w swoim zakresie');
+  assert.ok(!inside(puffed.frame, plain.limits), 'zakres liczony dla rysunku wypuściłby napuszony tusz za zapas');
+  assert.ok(puffed.limits.highX < plain.limits.highX && puffed.limits.lowX > plain.limits.lowX, 'węższy zakres w poprzek osi');
+  assert.deepEqual(fitted(0.8).limits, plain.limits, 'chudszy tryb zostawia zakres rysunku');
 });

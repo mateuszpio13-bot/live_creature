@@ -127,6 +127,13 @@ export const APP_CONFIG = Object.freeze({
     // rysunku — kolejka nie rośnie bez końca, a host i tak dostaje dokładnie to, co ma gość. Kilkaset zmian
     // to kilkadziesiąt kresek narysowanych, gdy łącze stało.
     maxPendingChanges: 300,
+    // Pozy stworka dla lustra u gościa (E6-06, D-02): host wysyła pozę z ostatniej klatki co tyle — kilkanaście
+    // razy na sekundę (K-2), ok. 300 bajtów każda. Lustro interpoluje między pozami, więc płynność nie zależy od
+    // tej częstości; szybkiego załomu ruchu (szturchnięcie) nie odda żadna rozsądna — pomiar w testach etapu
+    // (tools/creature-stage-tests.mjs, „lustro u gościa”): co 33 ms odchyłka tylko o połowę mniejsza niż co 66 ms.
+    // Szybkie mrugnięcie lustro zamyka płycej, bo powieki też są w pozie co 66 ms (tests/browser/mirror.json).
+    // Ten sam odstęp ma punkt palca gościa ze sterami (E6-07, K-2 `point`) w drugą stronę.
+    poseIntervalMs: 66,
   }),
   dialog: Object.freeze({
     // Stuknięcie w tło zamyka okno potwierdzenia dopiero po tym czasie od otwarcia. Drugie stuknięcie

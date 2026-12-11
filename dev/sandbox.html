@@ -1,7 +1,18 @@
 <!doctype html>
 <!-- Piaskownica silnika stworka (E4-01): próby bez sieci i bez widoku hosta. Rysujesz myszą na kartce,
-     OŻYW robi migawkę K-1 (drawing.snapshot()) i oddaje ją silnikowi (kontrakt K-3). Strona rozwojowa:
-     nie jest częścią aplikacji, więc ma własne style, bez arkuszy z styles/. -->
+     OŻYW robi migawkę K-1 (drawing.snapshot()) i oddaje ją silnikowi (kontrakt K-3), a stuknięcie
+     w stworka na scenie go szturcha (E6-00) w wybranym trybie (D-20): „przesuwa” — stworek sunie
+     i zostaje w nowym miejscu, „wraca” — odskakuje i wraca tam, gdzie stał. Przyciski zachowania
+     (K-4) przełączają tryb stworka przez setBehavior (K-3): „spoczynek”, „odkrywca” (E6-02) — sam
+     zwiedza scenę — „podążanie” (E6-03) — idzie za kursorem nad sceną (wejście 'point', K-3) — albo
+     „impreza” (E6-04) — tańczy w miejscu w stałym takcie.
+     „Lustro gościa” (E6-06, D-02) dokłada panel z tym, co zobaczy gość: migawkę i szkielet stworka przez JSON,
+     a pozy z silnika co poseIntervalMs przez udawaną sieć — opóźnienie z rozrzutem, dostawa w kolejności.
+     Włączenie przy żywym stworku to jak powitanie gościa: lustro dostaje pełny stan od razu.
+     Stery gościa (E6-07, D-21): stuknięcie w lustro szturcha stworka, a kursor lub palec nad lustrem
+     to jego punkt podążania — jak polecenia gościa: punkt rysunku z lustra (K-3 wersja 6) przez udawaną
+     sieć w drugą stronę; szturchnięcie trafia tam, gdzie lustro pokazywało stworka (seenAt).
+     Strona rozwojowa: nie jest częścią aplikacji, więc ma własne style, bez arkuszy z styles/. -->
 <html lang="pl">
 <head>
   <meta charset="utf-8" />
@@ -17,12 +28,20 @@
     header { display: flex; gap: 8px; align-items: center; padding: 10px 12px; flex-wrap: wrap; }
     button { font: inherit; padding: 6px 14px; }
     .sandbox__status { margin-left: auto; font-size: 13px; opacity: 0.75; }
+    /* Grupy zawijają się w wąskim oknie (telefon): cztery przyciski zachowania nie mieszczą się w 360 px. */
+    .sandbox__poke, .sandbox__behavior { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 13px; }
+    .sandbox__poke-mode[aria-pressed='true'], .sandbox__behavior-mode[aria-pressed='true'] { background: var(--ink); color: #fff; }
     main { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 0 12px 12px; min-height: 0; }
     section { display: flex; flex-direction: column; min-height: 0; }
     h2 { margin: 0 0 4px; font-size: 13px; font-weight: 600; }
     .pane { flex: 1; position: relative; border: 1px solid #c8c3b8; border-radius: 8px; overflow: hidden;
             background: #fff; touch-action: none; }
     .pane--scene { background: #f6f1e4; }
+    /* Lustro gościa: trzeci, węższy panel — kadr hosta wpisany w inne proporcje, jak na telefonie gościa. */
+    .sandbox__mirror-section { display: none; }
+    .sandbox--mirror main { grid-template-columns: 1fr 1fr 0.6fr; }
+    .sandbox--mirror .sandbox__mirror-section { display: flex; }
+    .sandbox__mirror[aria-pressed='true'] { background: var(--ink); color: #fff; }
   </style>
 </head>
 <body>
@@ -30,6 +49,19 @@
     <button class="sandbox__animate" type="button" disabled>OŻYW</button>
     <button class="sandbox__toggle" type="button" disabled>Zatrzymaj</button>
     <button class="sandbox__clear" type="button" disabled>Wyczyść kartkę</button>
+    <span class="sandbox__poke" role="group" aria-labelledby="sandbox-poke-label">
+      <span id="sandbox-poke-label">Szturchnięcie:</span>
+      <button class="sandbox__poke-mode" type="button" data-mode="push" aria-pressed="true">przesuwa</button>
+      <button class="sandbox__poke-mode" type="button" data-mode="spring" aria-pressed="false">wraca</button>
+    </span>
+    <span class="sandbox__behavior" role="group" aria-labelledby="sandbox-behavior-label">
+      <span id="sandbox-behavior-label">Zachowanie:</span>
+      <button class="sandbox__behavior-mode" type="button" data-behavior="idle" aria-pressed="true">spoczynek</button>
+      <button class="sandbox__behavior-mode" type="button" data-behavior="explorer" aria-pressed="false">odkrywca</button>
+      <button class="sandbox__behavior-mode" type="button" data-behavior="follower" aria-pressed="false">podążanie</button>
+      <button class="sandbox__behavior-mode" type="button" data-behavior="party" aria-pressed="false">impreza</button>
+    </span>
+    <button class="sandbox__mirror" type="button" aria-pressed="false">Lustro gościa</button>
     <span class="sandbox__status" role="status"></span>
   </header>
   <main>
@@ -38,15 +70,20 @@
       <div class="pane pane--sheet"></div>
     </section>
     <section>
-      <h2>Scena stworka</h2>
+      <h2>Scena stworka — stuknij, żeby szturchnąć; w podążaniu idzie za kursorem lub palcem</h2>
       <div class="pane pane--scene"></div>
+    </section>
+    <section class="sandbox__mirror-section">
+      <h2>Lustro gościa — pozy przez JSON i sieć; stuknij albo prowadź jak gość ze sterami</h2>
+      <div class="pane pane--mirror"></div>
     </section>
   </main>
   <script type="module">
     import { createDrawing, sheetFrame } from '../src/drawing/strokes.js';
     import { createCanvas, drawStrokes } from '../src/drawing/canvas.js';
     import { attachPointerInput } from '../src/drawing/input.js';
-    import { createCreature } from '../src/creature/creature.js';
+    import { createCreature, createCreatureMirror } from '../src/creature/creature.js';
+    import { APP_CONFIG } from '../src/config/app-config.js';
 
     const sheetPane = document.querySelector('.pane--sheet');
     const scenePane = document.querySelector('.pane--scene');
@@ -74,6 +111,8 @@
     fitSheet();
 
     let creature = null;
+    let creatureSnapshot = null; // migawka, z której powstał stworek — lustro dostaje jej kopię przez JSON
+    let lastPoint = null; // ostatnie wejście 'point' (podążanie, E6-03) albo null
     const showState = () => {
       const alive = creature !== null;
       animateButton.disabled = drawing.isEmpty;
@@ -92,8 +131,14 @@
     animateButton.addEventListener('click', () => {
       if (drawing.isEmpty) return;
       creature?.destroy();
-      creature = createCreature(drawing.snapshot(), { container: scenePane });
+      creatureSnapshot = drawing.snapshot();
+      creature = createCreature(creatureSnapshot, { container: scenePane });
+      // Nowy stworek startuje w spoczynku i bez wejść (K-3): wybrane zachowanie przechodzi na niego,
+      // a punkt dostanie z następnym ruchem kursora.
+      lastPoint = null;
+      creature.setBehavior(behavior);
       creature.start();
+      openMirror();
       showState();
     });
 
@@ -111,10 +156,154 @@
       showState();
     });
 
+    // Tryb szturchnięcia (D-20): domyślnie przesuwający, jak u hosta; wybór zostaje przy kolejnym OŻYW.
+    let pokeMode = 'push';
+    const pokeButtons = [...document.querySelectorAll('.sandbox__poke-mode')];
+    for (const button of pokeButtons) {
+      button.addEventListener('click', () => {
+        pokeMode = button.dataset.mode;
+        for (const other of pokeButtons) other.setAttribute('aria-pressed', String(other === button));
+      });
+    }
+
+    // Zachowanie (K-4): wybór zostaje przy kolejnym OŻYW, jak tryb szturchnięcia. Nazwy trybów zna na razie
+    // piaskownica — listę z silnika dostanie panel hosta (E6-05).
+    let behavior = 'idle';
+    const behaviorButtons = [...document.querySelectorAll('.sandbox__behavior-mode')];
+    for (const button of behaviorButtons) {
+      button.addEventListener('click', () => {
+        behavior = button.dataset.behavior;
+        for (const other of behaviorButtons) other.setAttribute('aria-pressed', String(other === button));
+        creature?.setBehavior(behavior);
+      });
+    }
+
+    // Szturchnięcie (E6-00): punkt ekranu w jednostkach rysunku i impuls — oba z K-3; chybienie obok
+    // stworka niczego nie robi. Główny przycisk: lewy myszy, palec albo czubek pióra.
+    let lastPoke = null;
+    scenePane.addEventListener('pointerdown', (event) => {
+      if (!creature || event.button !== 0) return;
+      const point = creature.clientToDrawing(event.clientX, event.clientY);
+      lastPoke = { point, mode: pokeMode, hit: point !== null && creature.poke(point.x, point.y, pokeMode) };
+    });
+
+    // Podążanie (E6-03): punkt wskazany nad sceną — kursor myszy bez wciskania albo palec w czasie
+    // dotyku — to wejście 'point' trybów (K-3) w jednostkach rysunku. Zejście kursora ze sceny i oderwanie
+    // palca kasują wejście, a stworek dochodzi do ostatniego punktu („chodź tu”). Wejście płynie
+    // w każdym trybie: podążanie ma punkt od razu po wybraniu, pozostałe tryby go nie czytają.
+    // Liczy się jeden wskaźnik — główny (mysz, pierwszy palec): drugi palec nie przestawia punktu.
+    const pointAt = (event) => {
+      if (!creature || !event.isPrimary) return;
+      lastPoint = creature.clientToDrawing(event.clientX, event.clientY);
+      creature.input('point', lastPoint);
+    };
+    const pointGone = (event) => {
+      if (!creature || !event.isPrimary) return;
+      lastPoint = null;
+      creature.input('point', null);
+    };
+    scenePane.addEventListener('pointerdown', pointAt);
+    scenePane.addEventListener('pointermove', pointAt);
+    // Palec po oderwaniu też opuszcza element (pointerleave po pointerup); przerwany dotyk — pointercancel.
+    scenePane.addEventListener('pointerleave', pointGone);
+    scenePane.addEventListener('pointercancel', pointGone);
+
+    // Lustro gościa (E6-06, D-02): pełny stan (migawka i szkielet) przez JSON przy każdym OŻYW i przy
+    // włączeniu panelu — jak powitanie gościa — a pozy co poseIntervalMs. Stworek bez nowej klatki
+    // (zatrzymany, karta w tle) nie ma nowej pozy, więc nic nie wychodzi i lustro stoi na ostatniej.
+    const mirrorButton = document.querySelector('.sandbox__mirror');
+    const mirrorPane = document.querySelector('.pane--mirror');
+    const viaJson = (value) => JSON.parse(JSON.stringify(value));
+    // Udawana sieć w jedną stronę: 40 ms i rozrzut do 60 ms, dostawa w kolejności wysłania (kanał
+    // uporządkowany, K-2), treść przez JSON.
+    function fakeChannel() {
+      let lastArrival = 0;
+      return (value, deliver) => {
+        const text = JSON.stringify(value);
+        const now = performance.now();
+        lastArrival = Math.max(lastArrival, now + 40 + Math.random() * 60);
+        setTimeout(() => deliver(JSON.parse(text)), lastArrival - now);
+      };
+    }
+    const toGuest = fakeChannel();
+    const toHost = fakeChannel();
+    let mirror = null;
+    let posesSent = 0;
+    let lastPoseTime = -Infinity;
+    function openMirror() {
+      mirror?.destroy();
+      mirror = null;
+      lastPoseTime = -Infinity;
+      if (mirrorButton.getAttribute('aria-pressed') !== 'true' || creature === null) return;
+      mirror = createCreatureMirror(viaJson(creatureSnapshot), { container: mirrorPane, skeleton: viaJson(creature.skeleton()) });
+      mirror.start();
+    }
+    mirrorButton.addEventListener('click', () => {
+      const on = mirrorButton.getAttribute('aria-pressed') !== 'true';
+      mirrorButton.setAttribute('aria-pressed', String(on));
+      document.body.classList.toggle('sandbox--mirror', on);
+      openMirror();
+    });
+    setInterval(() => {
+      if (mirror === null || creature === null) return;
+      const pose = creature.pose();
+      if (pose === null || pose.time === lastPoseTime) return;
+      lastPoseTime = pose.time;
+      posesSent += 1;
+      const target = mirror;
+      toGuest(pose, (copy) => {
+        if (mirror === target) target.push(copy);
+      });
+    }, APP_CONFIG.network.poseIntervalMs);
+
+    // Stery z lustra (E6-07): stuknięcie to szturchnięcie w wybranym trybie — punkt, zasięg w skali lustra
+    // i chwila pokazanej pozy (pokeTarget) — a kursor lub palec to punkt podążania, jak polecenia gościa.
+    // Dochodzą do stworka, który żyje w chwili dostawy (jak u hosta: polecenie nie zna numeru stworka).
+    let lastMirrorPoke = null;
+    mirrorPane.addEventListener('pointerdown', (event) => {
+      if (!mirror || event.button !== 0) return;
+      const target = mirror.pokeTarget(event.clientX, event.clientY);
+      if (target === null) return;
+      const mode = pokeMode;
+      toHost(target, (copy) => {
+        const hit = creature !== null && creature.poke(copy.x, copy.y, mode, { reach: copy.reach, seenAt: copy.seenAt });
+        // lag — jak dawno temu stworek był tam, gdzie gość go widział (bufor lustra i obie drogi sieci).
+        lastMirrorPoke = { target: copy, mode, hit, lag: performance.now() - copy.seenAt };
+      });
+    });
+    const mirrorPointAt = (event) => {
+      if (!mirror || !event.isPrimary) return;
+      toHost({ point: mirror.clientToDrawing(event.clientX, event.clientY) }, ({ point }) => {
+        lastPoint = point;
+        creature?.input('point', point);
+      });
+    };
+    const mirrorPointGone = (event) => {
+      if (!mirror || !event.isPrimary) return;
+      toHost({ point: null }, () => {
+        lastPoint = null;
+        creature?.input('point', null);
+      });
+    };
+    mirrorPane.addEventListener('pointerdown', mirrorPointAt);
+    mirrorPane.addEventListener('pointermove', mirrorPointAt);
+    mirrorPane.addEventListener('pointerleave', mirrorPointGone);
+    mirrorPane.addEventListener('pointercancel', mirrorPointGone);
+
     showState();
 
     // Uchwyty do prób w konsoli i dla scenariusza testowego (tests/browser/sandbox.json).
-    window.sandbox = { drawing, creature: () => creature };
+    window.sandbox = {
+      drawing,
+      creature: () => creature,
+      lastPoke: () => lastPoke,
+      pokeMode: () => pokeMode,
+      behavior: () => behavior,
+      lastPoint: () => lastPoint,
+      mirror: () => mirror,
+      posesSent: () => posesSent,
+      lastMirrorPoke: () => lastMirrorPoke,
+    };
   </script>
 </body>
 </html>

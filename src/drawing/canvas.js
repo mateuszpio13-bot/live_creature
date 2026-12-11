@@ -25,17 +25,62 @@ export function backingSize(cssWidth, cssHeight, dpr) {
 }
 
 /**
+ * Skala kartki wpisanej w obszar z zachowaniem proporcji: ile pikseli CSS ma jedna jednostka rysunku.
+ * @param {{ width: number, height: number }} drawing wymiary kartki (K-1)
+ * @param {{ width: number, height: number }} size obszar w pikselach CSS
+ * @returns {number} 0 dla obszaru o zerowym rozmiarze
+ */
+export function sheetScale(drawing, size) {
+  return Math.min(size.width / drawing.width, size.height / drawing.height);
+}
+
+/**
  * Ustawia na kontekście przejście z jednostek rysunku do pikseli CSS: kartka wpisana w obszar `size`
  * z zachowaniem proporcji i wyśrodkowana. Wspólne dla kartki i sceny stworka — bez save/restore,
- * o to dba wołający.
+ * o to dba wołający. Punkty przeliczają tak samo sheetToScene i sceneToSheet.
  * @param {CanvasRenderingContext2D} ctx
  * @param {{ width: number, height: number }} drawing wymiary kartki (K-1)
  * @param {{ width: number, height: number }} size obszar w pikselach CSS
  */
 export function applySheetTransform(ctx, drawing, size) {
-  const scale = Math.min(size.width / drawing.width, size.height / drawing.height);
+  const scale = sheetScale(drawing, size);
   ctx.translate((size.width - drawing.width * scale) / 2, (size.height - drawing.height * scale) / 2);
   ctx.scale(scale, scale);
+}
+
+/**
+ * Punkt kartki (jednostki rysunku) → punkt obszaru `size` w pikselach CSS: to samo przejście,
+ * które applySheetTransform ustawia na kontekście.
+ * @param {{ width: number, height: number }} drawing
+ * @param {{ width: number, height: number }} size
+ * @param {number} x
+ * @param {number} y
+ * @returns {{ x: number, y: number }}
+ */
+export function sheetToScene(drawing, size, x, y) {
+  const scale = sheetScale(drawing, size);
+  return {
+    x: (size.width - drawing.width * scale) / 2 + x * scale,
+    y: (size.height - drawing.height * scale) / 2 + y * scale,
+  };
+}
+
+/**
+ * Punkt obszaru `size` w pikselach CSS → jednostki rysunku: odwrotność sheetToScene. Punkt poza
+ * kartką (pas obok wpisanej kartki) daje wartości spoza 0…width i 0…height. Obszar o zerowym
+ * rozmiarze daje wartości nieskończone albo NaN — sprawdza je wołający.
+ * @param {{ width: number, height: number }} drawing
+ * @param {{ width: number, height: number }} size
+ * @param {number} x
+ * @param {number} y
+ * @returns {{ x: number, y: number }}
+ */
+export function sceneToSheet(drawing, size, x, y) {
+  const scale = sheetScale(drawing, size);
+  return {
+    x: (x - (size.width - drawing.width * scale) / 2) / scale,
+    y: (y - (size.height - drawing.height * scale) / 2) / scale,
+  };
 }
 
 /**

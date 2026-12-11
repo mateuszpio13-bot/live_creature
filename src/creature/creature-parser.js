@@ -269,17 +269,7 @@ export function parseDrawing(snapshot, config = CREATURE_CONFIG) {
 
   // --- Przypięcie: współrzędne każdego punktu względem osi. Zasięg osi obejmuje wszystkie punkty,
   // więc s mieści się w [0, 1]; przycięcie chroni tylko przed błędem zaokrągleń. ---
-  const described = strokes.map(({ id, points, lineWidth }) => {
-    const pins = new Array(points.length);
-    for (let p = 0; p < points.length; p += 2) {
-      const relX = points[p] - headX;
-      const relY = points[p + 1] - headY;
-      const t = relX * axisDirX + relY * axisDirY;
-      pins[p] = Math.min(1, Math.max(0, t / length));
-      pins[p + 1] = relX * normX + relY * normY;
-    }
-    return { id, lineWidth, points, pins };
-  });
+  const described = pinStrokes(strokes, { headX, headY, dirX: axisDirX, dirY: axisDirY, normX, normY, length });
 
   // --- Masy węzłów kręgosłupa z rozkładu tuszu wzdłuż osi (E5-03): każdy punkt oddaje swoją wagę
   // (jak przy kowariancji — długość tuszu, kropka: średnicę) dwóm najbliższym węzłom trójkątnym
@@ -332,6 +322,113 @@ export function parseDrawing(snapshot, config = CREATURE_CONFIG) {
     spineMasses,
     strokes: described,
     eyes,
+  };
+}
+
+/**
+ * Przypięcie kresek do osi (s, d): s — położenie wzdłuż osi od głowy w ułamkach jej długości (przycięte
+ * do [0, 1]), d — odsunięcie w poprzek. Jedno dla parsera i dla lustra u gościa, które przypina tę samą
+ * migawkę do osi ze szkieletu hosta (E6-06): obie strony deformują rysunek z tych samych przypięć.
+ * @param {ReadonlyArray<{ id: number, points: ReadonlyArray<number>, lineWidth: number }>} strokes
+ * @param {{ headX: number, headY: number, dirX: number, dirY: number, normX: number, normY: number, length: number }} axis
+ * @returns {Array<{ id: number, lineWidth: number, points: ReadonlyArray<number>, pins: number[] }>}
+ */
+function pinStrokes(strokes, { headX, headY, dirX, dirY, normX, normY, length }) {
+  return strokes.map(({ id, points, lineWidth }) => {
+    const pins = new Array(points.length);
+    for (let p = 0; p < points.length; p += 2) {
+      const relX = points[p] - headX;
+      const relY = points[p + 1] - headY;
+      const t = relX * dirX + relY * dirY;
+      pins[p] = Math.min(1, Math.max(0, t / length));
+      pins[p + 1] = relX * normX + relY * normY;
+    }
+    return { id, lineWidth, points, pins };
+  });
+}
+
+/**
+ * Szkielet stworka do wysłania gościowi (E6-06, D-02): to, co w opisie postaci wynika z analizy rysunku,
+ * a nie z samych punktów — węzły spoczynkowe osi od głowy do ogona i oczy wybrane z rysunku (pusta lista:
+ * oczy dorysowane). Z migawki i szkieletu lustro buduje tego samego stworka (describeWithSkeleton), także
+ * gdy jego parser liczyłby inaczej (inna wersja aplikacji). Zwykły obiekt, gotowy do JSON (K-2).
+ * @param {CreatureDescription} description
+ * @returns {{ spine: number[], eyes: Array<{ strokeIndex: number, s: number, d: number, radius: number,
+ *   pupils: number[], inner: number, pupilRadius: number }> }}
+ */
+export function skeletonOf(description) {
+  return {
+    spine: [...description.spine],
+    eyes: description.eyes.map(({ strokeIndex, s, d, radius, pupils = [], inner = 0, pupilRadius = 0 }) => ({
+      strokeIndex,
+      s,
+      d,
+      radius,
+      pupils: [...pupils],
+      inner,
+      pupilRadius,
+    })),
+  };
+}
+
+/**
+ * Opis postaci do rysowania z migawki i szkieletu hosta (E6-06, lustro u gościa, D-02): oś z końców
+ * kręgosłupa, przypięcia kresek do niej (pinStrokes — jak w parserze) i oczy ze szkieletu — bez analizy
+ * rysunku i bez danych fizyki (masy, ramka tuszu), których lustro nie liczy. Szkielet przychodzi z sieci,
+ * więc niespójny (zła długość, wartości nieskończone, oko spoza kresek) to TypeError.
+ * @param {{ strokes: ReadonlyArray<{ id: number, points: ReadonlyArray<number>, lineWidth: number }> }} snapshot
+ *   migawka K-1, z której host zrobił stworka
+ * @param {ReturnType<typeof skeletonOf>} skeleton
+ * @returns {Pick<CreatureDescription, 'spine' | 'strokes' | 'eyes'> & { axis: Omit<CreatureDescription['axis'], 'elongation'> }}
+ */
+export function describeWithSkeleton(snapshot, skeleton) {
+  const { strokes } = snapshot;
+  const spine = skeleton?.spine;
+  if (!Array.isArray(spine) || spine.length < 4 || spine.length % 2 !== 0 || !spine.every(Number.isFinite)) {
+    throw new TypeError('Szkielet stworka: kręgosłup musi mieć co najmniej dwa węzły o skończonych współrzędnych.');
+  }
+  const headX = spine[0];
+  const headY = spine[1];
+  const tailX = spine[spine.length - 2];
+  const tailY = spine[spine.length - 1];
+  const length = Math.hypot(tailX - headX, tailY - headY);
+  if (!(length > 0) || !Number.isFinite(length)) throw new TypeError('Szkielet stworka: oś bez długości.');
+  const dirX = (tailX - headX) / length;
+  const dirY = (tailY - headY) / length;
+  const axis = { headX, headY, tailX, tailY, length, dirX, dirY, normX: -dirY, normY: dirX };
+
+  const isStroke = (index) => Number.isInteger(index) && index >= 0 && index < strokes.length;
+  const eyes = skeleton.eyes;
+  if (!Array.isArray(eyes)) throw new TypeError('Szkielet stworka: oczy muszą być listą.');
+  for (const eye of eyes) {
+    const valid =
+      isStroke(eye?.strokeIndex) &&
+      eye.s >= 0 &&
+      eye.s <= 1 &&
+      Number.isFinite(eye.d) &&
+      eye.radius > 0 &&
+      Number.isFinite(eye.radius) &&
+      Array.isArray(eye.pupils) &&
+      eye.pupils.every(isStroke) &&
+      eye.inner >= 0 &&
+      Number.isFinite(eye.inner) &&
+      eye.pupilRadius >= 0 &&
+      Number.isFinite(eye.pupilRadius);
+    if (!valid) throw new TypeError('Szkielet stworka: oko spoza kresek migawki albo z błędnymi wymiarami.');
+  }
+  return {
+    axis,
+    spine: [...spine],
+    strokes: pinStrokes(strokes, axis),
+    eyes: eyes.map(({ strokeIndex, s, d, radius, pupils, inner, pupilRadius }) => ({
+      strokeIndex,
+      s,
+      d,
+      radius,
+      pupils: [...pupils],
+      inner,
+      pupilRadius,
+    })),
   };
 }
 

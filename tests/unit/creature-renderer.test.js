@@ -67,6 +67,23 @@ test('renderer rysuje zdeformowane kreski i kropki tak samo jak kartka, w skali 
   assert.equal(ctx.lineWidth, 12);
 });
 
+test('kadr lustra (E6-06): w scenę wpisany kadr zamiast kartki, czytany przy każdym rysowaniu', () => {
+  const strokes = [{ points: Float64Array.from([30, 40]), lineWidth: 10 }];
+  // Kadr: widoczna scena hosta w jednostkach rysunku — szersza niż kartka i zaczyna się przed nią.
+  const frame = { x: -500, y: 0, width: 2000, height: 1000 };
+  const renderer = createCreatureRenderer({ width: 1000, height: 1000, strokes, style: { color: '#000000' }, frame });
+  const { ctx, calls } = recordingContext();
+  renderer.draw(ctx, { width: 200, height: 200 });
+  // Kadr 2:1 w scenie 1:1: skala z szerokości (0,1), wyśrodkowany w pionie, przesunięty o swój róg.
+  assert.deepEqual(calls.slice(0, 4), [['save'], ['translate', 0, 50], ['scale', 0.1, 0.1], ['translate', 500, -0]]);
+  // Lustro nadpisuje kadr w miejscu (nowa poza z innym rozmiarem sceny hosta) — renderer bierze nowy.
+  frame.x = 0;
+  frame.width = 1000;
+  const next = recordingContext();
+  renderer.draw(next.ctx, { width: 200, height: 200 });
+  assert.deepEqual(next.calls.slice(0, 4), [['save'], ['translate', 0, 0], ['scale', 0.2, 0.2], ['translate', -0, -0]]);
+});
+
 test('poza nadpisana w miejscu (jak w rig.pose) trafia do następnej klatki bez przebudowy', () => {
   const points = Float64Array.from([0, 0, 10, 10]);
   const renderer = createCreatureRenderer({

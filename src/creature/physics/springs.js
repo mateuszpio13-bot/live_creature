@@ -27,7 +27,9 @@
  *   velocities: Float64Array,
  *   restPose: Float64Array,
  *   step: (dt: number) => void,
- * }} positions i velocities wolno czytać i pisać (zaburzenia, zachowania, testy).
+ * }} positions i velocities wolno czytać i pisać (zaburzenia, zachowania, testy). restPose — cel
+ *   sprężyn kotwiczących; przesuwa ją wyłącznie ruchoma kotwica (anchor.js, E6-00): cały rysunek
+ *   naraz, bez obrotu, z walidacją — długości odcinków liczone tu na starcie zostają ważne.
  */
 export function createSpringChain({ rest, structuralStiffness, anchorStiffness, damping, maxSpeed, masses }) {
   const count = rest.length / 2;

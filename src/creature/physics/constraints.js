@@ -41,14 +41,19 @@ const DEGENERATE = 1e-9;
  *   maxBend — największy kąt między sąsiednimi segmentami w radianach (mniej niż π/2);
  *   iterations — liczba przebiegów przód–tył z wagami mas przed przebiegiem gwarancyjnym;
  *   masses — masy węzłów (> 0, domyślnie 1), te same co w łańcuchu
- * @returns {{ apply: () => number }} apply — wołane po każdym kroku całkowania; zwraca liczbę
- *   węzłów naprawionych przez bezpiecznik wartości nieskończonych
+ * @returns {{ apply: () => number, setMaxBend: (angle: number) => boolean }} apply — wołane po
+ *   każdym kroku całkowania; zwraca liczbę węzłów naprawionych przez bezpiecznik wartości
+ *   nieskończonych; setMaxBend — nowy limit zgięcia (radiany, jak maxBend), ważny od następnego
+ *   apply; false (limit bez zmian) dla kąta spoza (0, π/2)
  */
 export function createChainConstraints(chain, { stretchTolerance, maxBend, iterations, masses }) {
   const { count, positions, velocities, restPose } = chain;
   const segments = count - 1;
-  const bendCos = Math.cos(maxBend);
-  const bendSin = Math.sin(maxBend);
+  // Stożek zgięcia jako cosinus i sinus limitu. Limit bywa zmienny (setMaxBend): rig zaostrza go,
+  // gdy tryb pogrubia ciało (E6-04) — tusz odsunięty dalej od osi rozciąga się przy tym samym
+  // zgięciu bardziej.
+  let bendCos = Math.cos(maxBend);
+  let bendSin = Math.sin(maxBend);
 
   const invMass = new Float64Array(count).fill(1);
   if (masses) for (let i = 0; i < count; i += 1) invMass[i] = 1 / masses[i];
@@ -265,5 +270,18 @@ export function createChainConstraints(chain, { stretchTolerance, maxBend, itera
     return repaired;
   }
 
-  return { apply };
+  /**
+   * Nowy limit zgięcia od następnego apply. Ostrzejszy limit sprowadza zgięte ponad niego stawy
+   * na brzeg stożka w najbliższym przebiegu gwarancyjnym, łagodniejszy niczego nie rusza.
+   * @param {number} angle kąt w radianach, w (0, π/2)
+   * @returns {boolean} false — kąt spoza zakresu albo nieskończony; limit zostaje bez zmian
+   */
+  function setMaxBend(angle) {
+    if (!(angle > 0 && angle < Math.PI / 2)) return false;
+    bendCos = Math.cos(angle);
+    bendSin = Math.sin(angle);
+    return true;
+  }
+
+  return { apply, setMaxBend };
 }

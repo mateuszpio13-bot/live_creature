@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseDrawing } from '../../src/creature/creature-parser.js';
 import { createRig } from '../../src/creature/rig.js';
-import { createEyes } from '../../src/creature/animation/blinking.js';
+import { createEyeLayout, createEyes } from '../../src/creature/animation/blinking.js';
 import { CREATURE_CONFIG } from '../../src/creature/creature-config.js';
 
 function segment(x0, y0, x1, y1, n = 13) {
@@ -273,6 +273,43 @@ test('oczy jadą za szkieletem: przesunięcie węzła głowy przesuwa dorysowane
   eyes.update(0.001);
   for (let i = 0; i < eyes.eyes.length; i += 1) {
     assert.ok(eyes.eyes[i].x > before[i] + 40, `oko ${i} nie pojechało za głową: ${eyes.eyes[i].x}`);
+  }
+});
+
+test('układ oczu (E6-06): te same oczy co u żywego stworka, a ustawione z tej samej pozy — co do bitu', () => {
+  for (const description of [bodyWith({ points: [470, 300] }, { points: [530, 300] }), bodyWith()]) {
+    const { rig, eyes } = eyesFor(description);
+    const layout = createEyeLayout(description);
+    const build = ({ strokeIndex, s, d, radius, travel, pupils }) => ({ strokeIndex, s, d, radius, travel, pupils });
+    assert.deepEqual(layout.eyes.map(build), eyes.eyes.map(build), 'oczy, zasięg spojrzenia i źrenice');
+    // Kręgosłup obrócony o 90° wokół głowy (bez fizyki): oczy żywego stworka po kroku oczu…
+    const { positions, restPose, count } = rig.chain;
+    for (let i = 0; i < count; i += 1) {
+      positions[2 * i] = restPose[0] - (restPose[2 * i + 1] - restPose[1]);
+      positions[2 * i + 1] = restPose[1] + (restPose[2 * i] - restPose[0]);
+    }
+    eyes.update(0.001);
+    // …i układ ustawiony z tej samej pozy, otwarcia i spojrzenia (lustro u gościa) są identyczne.
+    layout.place(rig.locate, eyes.eyes[0].openness);
+    layout.look(eyes.eyes[0].lookX / eyes.eyes[0].travel, eyes.eyes[0].lookY / eyes.eyes[0].travel);
+    const pose = ({ x, y, dirX, dirY, openness, lidX, lidY, lookX, lookY }) => ({ x, y, dirX, dirY, openness, lidX, lidY, lookX, lookY });
+    assert.deepEqual(layout.eyes.map(pose), eyes.eyes.map(pose));
+  }
+});
+
+test('układ oczu: place ustawia otwarcie powiek, a look przesuwa każde oko o swój zasięg spojrzenia (E6-06)', () => {
+  const description = bodyWith();
+  const { rig } = eyesFor(description);
+  const layout = createEyeLayout(description);
+  layout.place(rig.locate, 0.3);
+  layout.look(0.6, -0.8);
+  for (const eye of layout.eyes) {
+    assert.equal(eye.openness, 0.3);
+    assert.equal(eye.lookX, 0.6 * eye.travel);
+    assert.equal(eye.lookY, -0.8 * eye.travel);
+    const middle = { x: 0, y: 0 };
+    rig.locate(eye.s, eye.d, middle);
+    assert.deepEqual([eye.x, eye.y], [middle.x, middle.y], 'środek oka z pozy');
   }
 });
 

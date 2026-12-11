@@ -1,6 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { backingSize, drawStrokes } from '../../src/drawing/canvas.js';
+import {
+  applySheetTransform,
+  backingSize,
+  drawStrokes,
+  sceneToSheet,
+  sheetScale,
+  sheetToScene,
+} from '../../src/drawing/canvas.js';
 
 /** Atrapa kontekstu 2D: zapisuje wywołania metod i ostatnie wartości ustawień. */
 function recordingContext() {
@@ -81,4 +88,60 @@ test('zła gęstość ekranu i zerowy rozmiar nie psują płótna', () => {
   assert.deepEqual(backingSize(100, 50, 0), { width: 100, height: 50 });
   assert.deepEqual(backingSize(100, 50, Number.NaN), { width: 100, height: 50 });
   assert.deepEqual(backingSize(0, 0, 2), { width: 1, height: 1 });
+});
+
+// --- Przeliczenie punktów między sceną (piksele CSS) a kartką (jednostki rysunku) — K-3, E6-00. ---
+
+const close = (actual, expected, label) =>
+  assert.ok(Math.abs(actual - expected) < 1e-9, `${label}: ${actual} zamiast ${expected}`);
+
+test('kartka wpisana w szerszą scenę: pasy po bokach, rogi kartki tam, gdzie je rysuje applySheetTransform', () => {
+  const drawing = { width: 1000, height: 2000 };
+  const size = { width: 400, height: 400 };
+  assert.equal(sheetScale(drawing, size), 0.2);
+  // Kartka 200×400 px na środku sceny 400×400: pasy po 100 px z lewej i prawej.
+  const topLeft = sheetToScene(drawing, size, 0, 0);
+  const bottomRight = sheetToScene(drawing, size, 1000, 2000);
+  close(topLeft.x, 100, 'lewy brzeg');
+  close(topLeft.y, 0, 'górny brzeg');
+  close(bottomRight.x, 300, 'prawy brzeg');
+  close(bottomRight.y, 400, 'dolny brzeg');
+  // Ten sam wynik co przejście ustawione na kontekście (translate, potem scale).
+  const { ctx, calls } = recordingContext();
+  applySheetTransform(ctx, drawing, size);
+  const [[, tx, ty], [, sx, sy]] = calls;
+  const point = sheetToScene(drawing, size, 250, 1500);
+  close(point.x, tx + sx * 250, 'x z kontekstu');
+  close(point.y, ty + sy * 1500, 'y z kontekstu');
+});
+
+test('przeliczenie w obie strony jest odwracalne, także poza kartką (pas obok niej)', () => {
+  const drawing = { width: 1833.3, height: 1000 };
+  for (const size of [
+    { width: 300, height: 700 },
+    { width: 1280, height: 720 },
+    { width: 640.5, height: 349.6 },
+  ]) {
+    for (const [x, y] of [
+      [0, 0],
+      [916.65, 500],
+      [1833.3, 1000],
+      [-120, 1300],
+    ]) {
+      const onScene = sheetToScene(drawing, size, x, y);
+      const back = sceneToSheet(drawing, size, onScene.x, onScene.y);
+      close(back.x, x, `x przy scenie ${size.width}×${size.height}`);
+      close(back.y, y, `y przy scenie ${size.width}×${size.height}`);
+    }
+  }
+  // Środek sceny to środek kartki, a punkt w pasie obok kartki wychodzi poza jej wymiary.
+  const center = sceneToSheet(drawing, { width: 300, height: 700 }, 150, 350);
+  close(center.x, 916.65, 'środek x');
+  close(center.y, 500, 'środek y');
+  assert.ok(sceneToSheet(drawing, { width: 300, height: 700 }, 150, 5).y < 0, 'pas nad kartką');
+});
+
+test('scena bez rozmiaru nie daje skończonych współrzędnych — wołający to sprawdza', () => {
+  const point = sceneToSheet({ width: 1000, height: 1000 }, { width: 0, height: 0 }, 10, 10);
+  assert.ok(!Number.isFinite(point.x) || !Number.isFinite(point.y));
 });

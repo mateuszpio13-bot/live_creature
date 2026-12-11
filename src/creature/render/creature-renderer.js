@@ -7,8 +7,11 @@
 // Oko dorysowane to otwór w tuszu, przez który widać tło sceny, z obwódką i źrenicą w kolorze tuszu:
 // jest widoczne także na tuszu ciała i przy każdym zestawie kolorów sceny. Wzrok: źrenica oka
 // dorysowanego i cała kreska oka narysowanego przesuwają się o lookX/lookY z blinking.js.
-// Wszystko, co klatkowe, jest nadpisywane w miejscu (poza w rig.strokes, stan oczu z blinking.js) —
-// klatka niczego nie tworzy (§4.4).
+// Kadr (E6-06): u hosta w scenę wpisana jest kartka, a lustro u gościa wpisuje w swoją scenę kadr —
+// widoczną scenę hosta w jednostkach rysunku — żeby gość widział stworka w tym miejscu pola hosta,
+// w którym ten naprawdę jest.
+// Wszystko, co klatkowe, jest nadpisywane w miejscu (poza w rig.strokes, stan oczu z blinking.js, kadr
+// lustra) — klatka niczego nie tworzy (§4.4).
 
 import { applySheetTransform, drawStroke } from '../../drawing/canvas.js';
 import { CREATURE_CONFIG } from '../creature-config.js';
@@ -40,13 +43,19 @@ function squeezeAlongLids(ctx, eye) {
  *   eyes?: Array<{ strokeIndex: number, x: number, y: number, radius: number, openness: number,
  *     lidX?: number, lidY?: number, lookX?: number, lookY?: number, pupils?: number[] }>,
  *   config?: typeof CREATURE_CONFIG,
+ *   frame?: { x: number, y: number, width: number, height: number },
  * }} options wymiary kartki z migawki K-1 (skala stworka), zdeformowane kreski z rig-a,
- *   styl atramentu sceny, stan oczu z blinking.js (aktualizowany w miejscu) i parametry wyglądu oczu
+ *   styl atramentu sceny, stan oczu z blinking.js (aktualizowany w miejscu) i parametry wyglądu oczu;
+ *   frame — prostokąt w jednostkach rysunku wpisywany w scenę zamiast kartki (lustro u gościa
+ *   nadpisuje go w miejscu, renderer czyta przy każdym rysowaniu); bez niego — kartka
  * @returns {{ draw: (ctx: CanvasRenderingContext2D, size: { width: number, height: number }) => void }}
- *   draw pasuje do wywołania z createCanvas: scena w pikselach CSS, kartka wpisana i wyśrodkowana.
+ *   draw pasuje do wywołania z createCanvas: scena w pikselach CSS, kartka (albo kadr) wpisana
+ *   i wyśrodkowana.
  */
-export function createCreatureRenderer({ width, height, strokes, style, eyes = [], config = CREATURE_CONFIG }) {
-  const sheet = { width, height };
+export function createCreatureRenderer({ width, height, strokes, style, eyes = [], config = CREATURE_CONFIG, frame }) {
+  // Wpisywany prostokąt: kadr lustra albo kartka. U hosta (bez kadru) rysowanie zostaje wywołanie
+  // w wywołanie takie jak przed E6-06 — bez przesunięcia o zerowy róg kadru.
+  const view = frame ?? { width, height };
   const { outlineFraction, pupilFraction } = config.eyes;
   // Rola kresek narysowanych oczu — raz, nie w klatce: obrys oka albo jego źrenica (blinking.js
   // podaje numery kresek źrenic). Obrys ze źrenicą stoi w miejscu, a patrzy sama źrenica;
@@ -61,7 +70,8 @@ export function createCreatureRenderer({ width, height, strokes, style, eyes = [
   return {
     draw(ctx, size) {
       ctx.save();
-      applySheetTransform(ctx, sheet, size);
+      applySheetTransform(ctx, view, size);
+      if (frame) ctx.translate(-frame.x, -frame.y);
       ctx.strokeStyle = style.color;
       ctx.fillStyle = style.color;
       ctx.lineCap = 'round';

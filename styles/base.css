@@ -281,6 +281,41 @@ input {
   font-size: 0.875rem;
 }
 
+/* Przycisk trybu (ui/mode-buttons.js): pigułka w panelu trybów hosta i w sterach gościa (E6-05, E6-07) —
+   jak pióra u gościa: wciśnięty to bieżący tryb, skromniej niż przyciski akcji, bo to ustawienia. Wyłączony
+   (stery u gościa, „gość” bez gościa) — przygaszony jak zwykły przycisk; wciśnięty tryb dalej widać. */
+.mode-button {
+  min-height: 40px; /* wygodny cel także dla palca */
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis; /* nazwa nowego trybu bez podpisu nie rozepchnie panelu */
+  cursor: pointer;
+  user-select: none;
+}
+
+.mode-button:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.mode-button[aria-pressed='true'] {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--accent);
+}
+
+.mode-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 /* Pola tekstowe: fokus pokazuje ramka pola zamiast obrysu */
 .input {
   min-height: 48px;
